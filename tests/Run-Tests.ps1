@@ -96,7 +96,28 @@ $entryPoints = @(
     "tests\Run-Tests.ps1"
 )
 
-$ownFunctionPattern = '^(?i)(Get|Set|New|Test|Resolve|Invoke|Import|Initialize|Restore|Register|Clear|Remove|Stop|Start|Connect|Format|Show|Write)-(Log|Banner|SummaryBox|Ui|DiffTable|CpuInventory|MemoryInventory|GpuInventory|MemoryPlan|OptimizationPlan|LdPlayerChanges|InstanceRunning|LDPlayerSnapshots|LDPlayerConfigDir|InstanceConfigPath|HostReadiness|GamerModeTargets|GuestPackage|FrameStats|AdbExe|AdbTarget|TuningReportPath|Gamer|GuestTuning)$|^(Read|Write|Find|Measure|Split|ConvertFrom|ConvertTo)-(InstanceConfig|ConfigKeys|FramePacing|ConsoleOutputLines|CsvLine|JsonCompat|HashtableDeep|PlainNumber|ProcessArgumentString|JsonComments|GfxInfoTotals)$'
+# Functions that the src\lib modules actually define. Any Verb-Noun call in an
+# entry point that matches a library function name MUST resolve; entry-point
+# local helpers (Write-Ui, Assert-*, ...) are intentionally excluded.
+$libraryFunctions = @()
+try {
+    $libDir = Join-Path (Join-Path $repoRoot "src\lib") ""
+    foreach ($libFile in @(Get-ChildItem -LiteralPath (Join-Path $repoRoot "src\lib") -Filter *.ps1)) {
+        if ($libFile.Name -eq "00-load.ps1") { continue }
+        $libTokens = $null
+        $libErrors = $null
+        $libAst = [System.Management.Automation.Language.Parser]::ParseFile($libFile.FullName, [ref]$libTokens, [ref]$libErrors)
+        $fnNodes = @($libAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
+        foreach ($fn in $fnNodes) { $libraryFunctions += [string]$fn.Name }
+    }
+    $libraryFunctions = @($libraryFunctions | Sort-Object -Unique)
+}
+catch {
+    Write-Host ("  WARN  could not enumerate library functions: " + $_.Exception.Message) -ForegroundColor Yellow
+}
+Assert-True -Condition ($libraryFunctions.Count -ge 20) -Name ("library function inventory built ({0} functions)" -f $libraryFunctions.Count)
+
+$ownFunctionPattern = $null
 
 foreach ($rel in $entryPoints) {
     $file = Join-Path $repoRoot $rel
@@ -120,7 +141,8 @@ foreach ($rel in $entryPoints) {
             if (-not [string]::IsNullOrWhiteSpace($name)) { [void]$called.Add($name) }
         }
 
-        $ours = @($called | Sort-Object -Unique | Where-Object { $_ -match $ownFunctionPattern })
+        $ours = @($called | Sort-Object -Unique | Where-Object { $libraryFunctions -contains $_ })
+        Assert-True -Condition ($ours.Count -ge 3) -Name ("{0}: references {1} library functions" -f $rel, $ours.Count)
 
         $unresolved = @()
         foreach ($fn in $ours) {
