@@ -78,7 +78,11 @@ param(
 
     [switch]$Quiet,
 
-    [string]$LogPath = ""
+    [string]$LogPath = "",
+
+    # Kept for launcher scripts (Optimize-LDPlayer.cmd); output is always
+    # written to the log file so nothing is lost when the window closes.
+    [switch]$NoPause
 )
 
 $ErrorActionPreference = "Stop"

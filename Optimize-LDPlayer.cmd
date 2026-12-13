@@ -20,9 +20,14 @@ set RC=%ERRORLEVEL%
 
 echo.
 if "%RC%"=="0" (
-    echo Finished. Press any key to close this window.
+    echo Finished. Your settings are applied.
 ) else (
     echo Finished with code %RC%. Check the log under %%LOCALAPPDATA%%\LDPlayerROG\logs
 )
+
+rem Set LDROG_NOPAUSE=1 when launching from Steam / Armoury Crate so the
+rem window closes by itself. Double-click keeps the window open.
+if /I "%LDROG_NOPAUSE%"=="1" exit /b %RC%
+echo Press any key to close this window.
 pause >nul
 exit /b %RC%
