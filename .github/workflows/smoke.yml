@@ -77,8 +77,12 @@ jobs:
       - name: detect
         shell: powershell
         run: |
-          & .\LDPlayerROG.ps1 -Action detect -Quiet
-          if ($LASTEXITCODE -ne 0) { throw "detect failed: $LASTEXITCODE" }
+          $out = & .\LDPlayerROG.ps1 -Action detect -Quiet 2>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $body = @("### detect exit: $rc", "", '```', ($out | Out-String), '```') -join "`n"
+          $body | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $out | Write-Host
+          if ($rc -ne 0) { throw "detect failed: $rc" }
 
       - name: list
         shell: powershell
@@ -138,3 +142,28 @@ jobs:
         run: |
           Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "LDPlayerROG\logs") -ErrorAction SilentlyContinue |
             ForEach-Object { Write-Host "==== $($_.Name) ===="; Get-Content $_.FullName }
+
+      - name: dump everything to summary
+        if: always()
+        shell: powershell
+        run: |
+          $lines = @("### Environment")
+          $lines += "- LDPLAYERROG_PATH=$env:LDPLAYERROG_PATH"
+          $lines += "- LOCALAPPDATA=$env:LOCALAPPDATA"
+          $lines += ""
+          $lines += "### Tree"
+          $lines += '```'
+          $lines += (Get-ChildItem -Recurse $env:LDPLAYERROG_PATH -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $lines += '```'
+          $stateRoot = Join-Path $env:LOCALAPPDATA "LDPlayerROG"
+          $lines += "### State root: $stateRoot"
+          $lines += '```'
+          $lines += (Get-ChildItem -Recurse $stateRoot -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $lines += '```'
+          foreach ($log in @(Get-ChildItem -Recurse $stateRoot -Filter *.log -ErrorAction SilentlyContinue)) {
+            $lines += "### Log $($log.FullName)"
+            $lines += '```'
+            $lines += (Get-Content -LiteralPath $log.FullName -ErrorAction SilentlyContinue | Select-Object -Last 200)
+            $lines += '```'
+          }
+          ($lines -join "`n") | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
