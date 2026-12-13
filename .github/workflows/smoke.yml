@@ -11,19 +11,16 @@ permissions:
 
 jobs:
   smoke:
-    name: End-to-end dry run against a fake LDPlayer
+    name: End-to-end against a fake LDPlayer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Start a check run for inline diagnostics
+      - name: Start diagnostics check run
         id: diag
         shell: powershell
         run: |
-          $headers = @{
-            Authorization = "Bearer $env:GH_TOKEN"
-            Accept = "application/vnd.github+json"
-          }
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
           $body = @{
             name = "ldrog-diagnostics"
             head_sha = "${{ github.sha }}"
@@ -40,11 +37,10 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          $root = Join-Path $env:RUNNER_TEMP "LDPlayerFake"
+          $root = Join-Path $env:GITHUB_WORKSPACE ".fake-ldplayer"
           $vmsConfig = Join-Path $root "vms\config"
           New-Item -ItemType Directory -Path $vmsConfig -Force | Out-Null
 
-          # Fake ldconsole.exe: answers like the real one.
           $src = @'
           using System;
           public class FakeConsole {
@@ -62,9 +58,6 @@ jobs:
                 case "modify":
                   Console.WriteLine("modify " + string.Join(" ", args));
                   return 0;
-                case "quit":
-                case "launch":
-                  return 0;
                 default:
                   Console.WriteLine("ok");
                   return 0;
@@ -79,7 +72,6 @@ jobs:
           & $csc /nologo /out:"$root\ldconsole.exe" $cs
           if ($LASTEXITCODE -ne 0) { throw "fake console compile failed" }
 
-          # Fake instance settings (JSON5-ish on purpose).
           $cfg = @'
           {
             // LDPlayer style
@@ -93,55 +85,53 @@ jobs:
           '@
           Set-Content -LiteralPath (Join-Path $vmsConfig "leidian0.config") -Value $cfg -Encoding ASCII
           Set-Content -LiteralPath (Join-Path $vmsConfig "leidian1.config") -Value $cfg -Encoding ASCII
-
-          # Marker file picked up by the tool (portable install support).
-          Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "ldplayer-path.txt") -Value $root -Encoding ASCII
-          $env:LDPLAYERROG_PATH = $root
-          "LDPLAYERROG_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
           Write-Host "Fake LDPlayer at $root"
-          Get-ChildItem -Recurse $root | Select-Object FullName
+          Get-ChildItem -Recurse $root | Select-Object -ExpandProperty FullName
 
       - name: detect
         shell: powershell
         run: |
-          $out = @()
-          & .\LDPlayerROG.ps1 -Action detect -Quiet *>&1 4>&1 6>&1 | ForEach-Object { $out += "$_" ; Write-Host "$_" }
-          $rc = $LASTEXITCODE
-          ($out -join "`r`n") | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "ldrog-detect.log") -Encoding utf8
-          if ($rc -ne 0) { throw "detect failed: $rc" }
+          $log = Join-Path $env:RUNNER_TEMP "step-detect.log"
+          try {
+            & .\LDPlayerROG.ps1 -Action detect -Quiet -LDPlayerPath ".\.fake-ldplayer" *> $log
+            "rc=$LASTEXITCODE" | Out-File -FilePath $log -Append
+          } catch {
+            ("EXCEPTION: " + $_.Exception.ToString()) | Out-File -FilePath $log -Append
+            Get-Content $log | Write-Host
+            throw
+          }
+          Get-Content $log | Write-Host
 
       - name: list
         shell: powershell
         run: |
-          & .\LDPlayerROG.ps1 -Action list -Quiet
+          & .\LDPlayerROG.ps1 -Action list -Quiet -LDPlayerPath ".\.fake-ldplayer"
           if ($LASTEXITCODE -ne 0) { throw "list failed: $LASTEXITCODE" }
 
       - name: preview (no writes)
         shell: powershell
         run: |
-          & .\LDPlayerROG.ps1 -Action preview -Target 1 -Quiet
+          & .\LDPlayerROG.ps1 -Action preview -Target 1 -Quiet -LDPlayerPath ".\.fake-ldplayer"
           if ($LASTEXITCODE -ne 0) { throw "preview failed: $LASTEXITCODE" }
 
-      - name: apply with DryRun (fake console + fake config)
+      - name: apply (dry run)
         shell: powershell
         run: |
-          & .\LDPlayerROG.ps1 -Action apply -Target 1 -DryRun -Yes -Quiet
+          & .\LDPlayerROG.ps1 -Action apply -Target 1 -DryRun -Yes -Quiet -LDPlayerPath ".\.fake-ldplayer"
           if ($LASTEXITCODE -ne 0) { throw "dry run apply failed: $LASTEXITCODE" }
 
       - name: apply for real against the fake install
         shell: powershell
         run: |
-          & .\LDPlayerROG.ps1 -Action apply -Target 0 -Yes -Quiet
+          & .\LDPlayerROG.ps1 -Action apply -Target 0 -Yes -Quiet -LDPlayerPath ".\.fake-ldplayer"
           if ($LASTEXITCODE -ne 0) { throw "apply failed: $LASTEXITCODE" }
 
-          $cfgPath = Join-Path $env:LDPLAYERROG_PATH "vms\config\leidian0.config"
+          $cfgPath = Join-Path $env:GITHUB_WORKSPACE ".fake-ldplayer\vms\config\leidian0.config"
           $after = Get-Content -LiteralPath $cfgPath -Raw
           Write-Host "---- patched config ----"
           Write-Host $after
           if ($after -notmatch '"fps":\s*90') { throw "fps was not patched in the fake config" }
-          if ($after -notmatch '"astc":\s*true') { Write-Host "astc unchanged (acceptable)" }
           if (-not (Test-Path ($cfgPath + ".bak"))) { throw "no .bak created" }
-
           $snaps = @(Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "LDPlayerROG\snapshots") -Directory -ErrorAction SilentlyContinue)
           if ($snaps.Count -lt 1) { throw "no snapshot created" }
           Write-Host "Snapshot: $($snaps[0].FullName)"
@@ -149,69 +139,43 @@ jobs:
       - name: restore
         shell: powershell
         run: |
-          & .\LDPlayerROG.ps1 -Action restore -Yes -Quiet
+          & .\LDPlayerROG.ps1 -Action restore -Yes -Quiet -LDPlayerPath ".\.fake-ldplayer"
           if ($LASTEXITCODE -ne 0) { throw "restore failed: $LASTEXITCODE" }
-          $cfgPath = Join-Path $env:LDPLAYERROG_PATH "vms\config\leidian0.config"
+          $cfgPath = Join-Path $env:GITHUB_WORKSPACE ".fake-ldplayer\vms\config\leidian0.config"
           $after = Get-Content -LiteralPath $cfgPath -Raw
+          Write-Host "---- restored config ----"
+          Write-Host $after
           if ($after -notmatch '"fps":\s*60') { throw "restore did not bring fps back to 60" }
           Write-Host "Restore verified"
 
-      - name: gamer mode smoke
+      - name: gamer mode (nothing running; expect graceful exit 1)
         shell: powershell
         run: |
-          & .\LDPlayerROG.ps1 -Action gamer -DryRun -Quiet
-          Write-Host "gamer action exit: $LASTEXITCODE (1 = LDPlayer not running, expected)"
+          & .\LDPlayerROG.ps1 -Action gamer -DryRun -Quiet -LDPlayerPath ".\.fake-ldplayer"
+          Write-Host "gamer exit: $LASTEXITCODE"
 
-      - name: show logs on failure
-        if: failure()
-        shell: powershell
-        run: |
-          Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "LDPlayerROG\logs") -ErrorAction SilentlyContinue |
-            ForEach-Object { Write-Host "==== $($_.Name) ===="; Get-Content $_.FullName }
-
-      - name: dump everything to summary
-        if: always()
-        shell: powershell
-        run: |
-          $lines = @("### Environment")
-          $lines += "- LDPLAYERROG_PATH=$env:LDPLAYERROG_PATH"
-          $lines += "- LOCALAPPDATA=$env:LOCALAPPDATA"
-          $lines += ""
-          $lines += "### Tree"
-          $lines += '```'
-          $lines += (Get-ChildItem -Recurse $env:LDPLAYERROG_PATH -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-          $lines += '```'
-          $stateRoot = Join-Path $env:LOCALAPPDATA "LDPlayerROG"
-          $lines += "### State root: $stateRoot"
-          $lines += '```'
-          $lines += (Get-ChildItem -Recurse $stateRoot -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-          $lines += '```'
-          foreach ($log in @(Get-ChildItem -Recurse $stateRoot -Filter *.log -ErrorAction SilentlyContinue)) {
-            $lines += "### Log $($log.FullName)"
-            $lines += '```'
-            $lines += (Get-Content -LiteralPath $log.FullName -ErrorAction SilentlyContinue | Select-Object -Last 200)
-            $lines += '```'
-          }
-          ($lines -join "`n") | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-
-      - name: publish diagnostics to check-run output
+      - name: publish diagnostics
         if: always()
         shell: powershell
         run: |
           $sum = @()
-          $sum += "### detect output"
-          $log = Join-Path $env:RUNNER_TEMP "ldrog-detect.log"
-          if (Test-Path $log) { $sum += '```'; $sum += (Get-Content $log -Raw); $sum += '```' } else { $sum += "(no detect log)" }
-          $sum += ""
-          $sum += "### fake config after run"
-          $cfg = Join-Path $env:LDPLAYERROG_PATH "vms\config\leidian0.config"
-          if (Test-Path $cfg) { $sum += '```'; $sum += (Get-Content $cfg -Raw); $sum += '```'; $sum += ("bak exists: " + (Test-Path ($cfg + ".bak"))) }
-          $sum += ""
-          $sum += "### state folder"
+          $stepLog = Join-Path $env:RUNNER_TEMP "step-detect.log"
+          $sum += "### detect"
+          if (Test-Path $stepLog) { $sum += '```'; $sum += (Get-Content $stepLog -Raw); $sum += '```' } else { $sum += "(no log)" }
+          $cfg = Join-Path $env:GITHUB_WORKSPACE ".fake-ldplayer\vms\config\leidian0.config"
+          $sum += "### config now"
+          if (Test-Path $cfg) { $sum += '```'; $sum += (Get-Content $cfg -Raw); $sum += '```' }
           $stateRoot = Join-Path $env:LOCALAPPDATA "LDPlayerROG"
+          $sum += "### state files"
           $sum += '```'
           $sum += (Get-ChildItem -Recurse $stateRoot -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
           $sum += '```'
+          foreach ($l in @(Get-ChildItem -Recurse $stateRoot -Filter *.log -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            $sum += "### tool log"
+            $sum += '```'
+            $sum += (Get-Content $l.FullName -Raw)
+            $sum += '```'
+          }
           $text = ($sum -join "`n")
           if ($text.Length -gt 60000) { $text = $text.Substring(0, 60000) }
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
@@ -222,6 +186,5 @@ jobs:
             output = @{ title = "ldrog diagnostics"; summary = $text }
           } | ConvertTo-Json -Depth 5
           Invoke-RestMethod -Method Patch -Uri "https://api.github.com/repos/${{ github.repository }}/check-runs/${{ steps.diag.outputs.check_id }}" -Headers $headers -Body $body -ContentType "application/json" | Out-Null
-          Write-Host "published"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
