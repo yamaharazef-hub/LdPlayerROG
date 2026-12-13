@@ -5,6 +5,10 @@ on:
     branches: [ "arena/**", main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  checks: write
+
 jobs:
   smoke:
     name: End-to-end dry run against a fake LDPlayer
