@@ -37,32 +37,21 @@ jobs:
       - name: Unit tests
         shell: powershell
         run: |
+          # Capture everything, then decide from the summary line.
           $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
-          $code = 0
-          try {
-            powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1 > $out 2>&1
-            # child processes can leave $LASTEXITCODE unset; the summary line
-            # below is authoritative.
-            $childCode = $LASTEXITCODE
-          } catch {
-            "LAUNCH ERROR: $($_.Exception.Message)" | Out-File -FilePath $out -Encoding utf8
-            $childCode = 98
-          }
-          $text = ""
-          if (Test-Path $out) { $text = Get-Content -LiteralPath $out -Raw }
+          $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
+          Remove-Item $marker -ErrorAction SilentlyContinue
+          & .\tests\Run-Tests.ps1 *>&1 | ForEach-Object { Write-Host $_ } | Out-File -FilePath $out -Encoding utf8
+          $text = Get-Content -LiteralPath $out -Raw
           $m = [regex]::Match($text, "PASS:\s*(\d+)\s+FAIL:\s*(\d+)")
+          $result = "unknown"
           if ($m.Success) {
-            if ([int]$m.Groups[2].Value -gt 0) { $code = 1 }
-            Write-Host ("parsed summary: " + $m.Value)
+            $result = "pass"
+            if ([int]$m.Groups[2].Value -gt 0) { $result = "fail" }
+            Write-Host ("summary: " + $m.Value)
           }
-          else {
-            $code = 97
-            Write-Host "could not parse the test summary line"
-            if ($null -ne $childCode -and $childCode -ne 0) { $code = $childCode }
-          }
-          Get-Content -LiteralPath $out | Write-Host
-          "EXITCODE=$code" | Out-File -FilePath $env:RUNNER_TEMP "test-exit.txt" -Encoding ascii
-          if ($code -ne 0) { throw "Tests failed with exit code $code" }
+          Set-Content -LiteralPath $marker -Value $result -Encoding ascii
+          if ($result -ne "pass") { throw "Unit tests did not pass ($result)" }
 
       - name: Publish results
         if: always()
@@ -71,13 +60,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LABEL: "5.1"
         run: |
-          $text = "(no test output)"
+          $text = "(no output)"
           $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
-          if (Test-Path $out) { $text = Get-Content -LiteralPath $out -Raw }
+          if (Test-Path -LiteralPath $out) { $text = Get-Content -LiteralPath $out -Raw }
           if ($text.Length -gt 60000) { $text = $text.Substring($text.Length - 60000) }
           $conclusion = "failure"
-          $exitFile = Join-Path $env:RUNNER_TEMP "test-exit.txt"
-          if ((Test-Path $exitFile) -and ((Get-Content $exitFile -Raw) -match "EXITCODE=0")) { $conclusion = "success" }
+          $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
+          if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq "pass")) { $conclusion = "success" }
           $body = @{
             name = "unit tests (PS $env:LABEL)"
             head_sha = "${{ github.sha }}"
@@ -119,31 +108,19 @@ jobs:
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
-          $code = 0
-          try {
-            pwsh -NoProfile  -File .\tests\Run-Tests.ps1 > $out 2>&1
-            # child processes can leave $LASTEXITCODE unset; the summary line
-            # below is authoritative.
-            $childCode = $LASTEXITCODE
-          } catch {
-            "LAUNCH ERROR: $($_.Exception.Message)" | Out-File -FilePath $out -Encoding utf8
-            $childCode = 98
-          }
-          $text = ""
-          if (Test-Path $out) { $text = Get-Content -LiteralPath $out -Raw }
+          $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
+          Remove-Item $marker -ErrorAction SilentlyContinue
+          & .\tests\Run-Tests.ps1 *>&1 | ForEach-Object { Write-Host $_ } | Out-File -FilePath $out -Encoding utf8
+          $text = Get-Content -LiteralPath $out -Raw
           $m = [regex]::Match($text, "PASS:\s*(\d+)\s+FAIL:\s*(\d+)")
+          $result = "unknown"
           if ($m.Success) {
-            if ([int]$m.Groups[2].Value -gt 0) { $code = 1 }
-            Write-Host ("parsed summary: " + $m.Value)
+            $result = "pass"
+            if ([int]$m.Groups[2].Value -gt 0) { $result = "fail" }
+            Write-Host ("summary: " + $m.Value)
           }
-          else {
-            $code = 97
-            Write-Host "could not parse the test summary line"
-            if ($null -ne $childCode -and $childCode -ne 0) { $code = $childCode }
-          }
-          Get-Content -LiteralPath $out | Write-Host
-          "EXITCODE=$code" | Out-File -FilePath $env:RUNNER_TEMP "test-exit.txt" -Encoding ascii
-          if ($code -ne 0) { throw "Tests failed with exit code $code" }
+          Set-Content -LiteralPath $marker -Value $result -Encoding ascii
+          if ($result -ne "pass") { throw "Unit tests did not pass ($result)" }
 
       - name: Publish results
         if: always()
@@ -152,13 +129,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LABEL: "7"
         run: |
-          $text = "(no test output)"
+          $text = "(no output)"
           $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
-          if (Test-Path $out) { $text = Get-Content -LiteralPath $out -Raw }
+          if (Test-Path -LiteralPath $out) { $text = Get-Content -LiteralPath $out -Raw }
           if ($text.Length -gt 60000) { $text = $text.Substring($text.Length - 60000) }
           $conclusion = "failure"
-          $exitFile = Join-Path $env:RUNNER_TEMP "test-exit.txt"
-          if ((Test-Path $exitFile) -and ((Get-Content $exitFile -Raw) -match "EXITCODE=0")) { $conclusion = "success" }
+          $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
+          if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq "pass")) { $conclusion = "success" }
           $body = @{
             name = "unit tests (PS $env:LABEL)"
             head_sha = "${{ github.sha }}"
