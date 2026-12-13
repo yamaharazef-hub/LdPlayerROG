@@ -55,8 +55,16 @@ function Invoke-Exe {
     $psi.CreateNoWindow = $true
     $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
     $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
-    foreach ($a in $ArgumentList) {
-        if ($null -ne $a) { [void]$psi.ArgumentList.Add([string]$a) }
+
+    # ProcessStartInfo.ArgumentList exists only on PowerShell 6+/newer .NET.
+    # On Windows PowerShell 5.1 we build a correctly quoted command line.
+    if ($null -ne $psi.PSObject.Properties['ArgumentList']) {
+        foreach ($a in $ArgumentList) {
+            if ($null -ne $a) { [void]$psi.ArgumentList.Add([string]$a) }
+        }
+    }
+    else {
+        $psi.Arguments = ConvertTo-ProcessArgumentString -ArgumentList $ArgumentList
     }
 
     $p = New-Object System.Diagnostics.Process
@@ -96,6 +104,59 @@ function Invoke-Exe {
         TimedOut = $timedOut
         Command  = $display
     }
+}
+
+function ConvertTo-ProcessArgumentString {
+    <#
+    .SYNOPSIS
+        Quotes an argument vector for CreateProcess (Windows quoting rules).
+        Each argument is wrapped and internal quotes/backslashes escaped so that
+        paths with spaces survive intact.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([string[]]$ArgumentList = @())
+
+    $parts = New-Object System.Collections.ArrayList
+    foreach ($a in $ArgumentList) {
+        if ($null -eq $a) { continue }
+        $s = [string]$a
+        if ($s.Length -eq 0) {
+            [void]$parts.Add('""')
+            continue
+        }
+        $needsQuote = $false
+        foreach ($ch in $s.ToCharArray()) {
+            if ([char]::IsWhiteSpace($ch) -or $ch -eq [char]'"') { $needsQuote = $true; break }
+        }
+        if (-not $needsQuote) {
+            [void]$parts.Add($s)
+            continue
+        }
+
+        $sb = New-Object System.Text.StringBuilder
+        [void]$sb.Append('"')
+        $backslashes = 0
+        foreach ($ch in $s.ToCharArray()) {
+            if ($ch -eq [char]'\') {
+                [void]$sb.Append('\')
+                $backslashes++
+                continue
+            }
+            if ($ch -eq [char]'"') {
+                [void]$sb.Append(('\' * $backslashes))
+                [void]$sb.Append('""')
+                $backslashes = 0
+                continue
+            }
+            [void]$sb.Append($ch)
+            $backslashes = 0
+        }
+        [void]$sb.Append(('\' * $backslashes))
+        [void]$sb.Append('"')
+        [void]$parts.Add($sb.ToString())
+    }
+    return ($parts -join " ")
 }
 
 function Split-ConsoleOutputLines {

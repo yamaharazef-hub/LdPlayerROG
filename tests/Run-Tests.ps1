@@ -201,6 +201,16 @@ Assert-Throws -Block { Resolve-ProfileChoice -Profile "Turbo9000" } -Name "unkno
 
 # ---------------------------------------------------------------------------
 Write-Host ""
+Write-Host "6b. Process argument quoting (PS 5.1 path)" -ForegroundColor Yellow
+
+Assert-Equal -Expected 'list2' -Actual (ConvertTo-ProcessArgumentString -ArgumentList @("list2")) -Name "simple arg unquoted"
+Assert-Equal -Expected '"C:\Program Files\LDPlayer"' -Actual (ConvertTo-ProcessArgumentString -ArgumentList @("C:\Program Files\LDPlayer")) -Name "space -> quoted"
+Assert-Equal -Expected '"say ""hi"""' -Actual (ConvertTo-ProcessArgumentString -ArgumentList @('say "hi"')) -Name "embedded quotes doubled"
+$q = ConvertTo-ProcessArgumentString -ArgumentList @("--resolution", "1920,1080,240")
+Assert-Equal -Expected "--resolution 1920,1080,240" -Actual $q -Name "multi arg join"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
 Write-Host "7. Instance config patcher" -ForegroundColor Yellow
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ldrog-test-" + [guid]::NewGuid().ToString("N"))
