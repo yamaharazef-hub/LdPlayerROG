@@ -177,7 +177,17 @@ $tiny = [pscustomobject]@{
     Power     = $small.Power
 }
 $ps3 = New-OptimizationPlan -Hardware $tiny -ProfileName "Performance" -OnAc $true
-Assert-Equal -Expected 4096 -Actual $ps3.MemoryMB -Name "16 GB host -> 4 GB to emulator (8 GB reserve)"
+Assert-Equal -Expected 6144 -Actual $ps3.MemoryMB -Name "16 GB host -> 6 GB to emulator (10 GB left for Windows)"
+
+$huge = [pscustomobject]@{
+    Cpu       = $small.Cpu
+    Memory    = [pscustomobject]@{ TotalGB = 32.0; FreeGB = 28.0; TotalMB = 32768; FreeMB = 28672; TotalBytes = 0; FreeBytes = 0 }
+    Gpu       = $small.Gpu
+    VtEnabled = $true
+    Power     = $small.Power
+}
+$ps4 = New-OptimizationPlan -Hardware $huge -ProfileName "Max" -OnAc $true
+Assert-Equal -Expected 8192 -Actual $ps4.MemoryMB -Name "32 GB host capped at LDPlayer max 8192 MB"
 
 # ---------------------------------------------------------------------------
 Write-Host ""

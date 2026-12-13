@@ -36,7 +36,12 @@ jobs:
       - name: Run unit tests
         shell: powershell
         run: |
-          & .\tests\Run-Tests.ps1
+          $output = & .\tests\Run-Tests.ps1 2>&1 | ForEach-Object { "$_" }
+          $output | Write-Host
+          $fails = @($output | Where-Object { $_ -match "FAIL" })
+          foreach ($f in ($fails | Select-Object -First 8)) {
+            Write-Host "::error::$($f -replace '[\r\n]',' ')"
+          }
           if ($LASTEXITCODE -ne 0) { throw "Tests failed with exit code $LASTEXITCODE" }
 
   powershell7:
@@ -69,5 +74,10 @@ jobs:
       - name: Run unit tests
         shell: pwsh
         run: |
-          & .\tests\Run-Tests.ps1
+          $output = & .\tests\Run-Tests.ps1 2>&1 | ForEach-Object { "$_" }
+          $output | Write-Host
+          $fails = @($output | Where-Object { $_ -match "FAIL" })
+          foreach ($f in ($fails | Select-Object -First 8)) {
+            Write-Host "::error::$($f -replace '[\r\n]',' ')"
+          }
           if ($LASTEXITCODE -ne 0) { throw "Tests failed with exit code $LASTEXITCODE" }
