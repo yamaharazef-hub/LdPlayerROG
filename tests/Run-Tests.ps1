@@ -78,31 +78,44 @@ $entryPoints = @(
     "tests\Run-Tests.ps1"
 )
 
+$ownFunctionPattern = '^(?i)(Get|Set|New|Test|Resolve|Invoke|Import|Initialize|Restore|Register|Clear|Remove|Stop|Start|Connect|Format|Show|Write)-(Log|Banner|SummaryBox|Ui|DiffTable|CpuInventory|MemoryInventory|GpuInventory|MemoryPlan|OptimizationPlan|LdPlayerChanges|InstanceRunning|LDPlayerSnapshots|LDPlayerConfigDir|InstanceConfigPath|HostReadiness|GamerModeTargets|GuestPackage|FrameStats|AdbExe|AdbTarget|TuningReportPath|Gamer|GuestTuning)$|^(Read|Write|Find|Measure|Split|ConvertFrom|ConvertTo)-(InstanceConfig|ConfigKeys|FramePacing|ConsoleOutputLines|CsvLine|JsonCompat|HashtableDeep|PlainNumber|ProcessArgumentString|JsonComments|GfxInfoTotals)$'
+
 foreach ($rel in $entryPoints) {
     $file = Join-Path $repoRoot $rel
-    if (-not (Test-Path -LiteralPath $file)) { continue }
-
-    $tokens = $null
-    $errors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
-
-    # Every command name invoked in the file.
-    $called = @($ast.FindAll({
-        param($node)
-        $node -is [System.Management.Automation.Language.CommandAst]
-    }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Sort-Object -Unique)
-
-    # Only look at LDPlayerROG's own Verb-Noun vocabulary, so we do not chase
-    # built-in cmdlets that may legitimately be missing on the host.
-    $ours = @($called | Where-Object { $_ -match '^(?i)(Get|Set|New|Test|Resolve|Invoke|Import|Initialize|Restore|Register|Clear|Remove|Stop|Start|Connect|Format|Show|Write-(Log|Banner|SummaryBox|Ui|DiffTable)|Read-InstanceConfig|Write-InstanceConfig|Find-ConfigKeys|Measure-FramePacing|Split-ConsoleOutputLines|ConvertFrom-CsvLine|ConvertFrom-JsonCompat|ConvertTo-JsonCompat|ConvertTo-HashtableDeep|ConvertTo-PlainNumber|ConvertTo-ProcessArgumentString|Remove-JsonComments|Read-GfxInfoTotals)$' })
-
-    $unresolved = @()
-    foreach ($fn in $ours) {
-        if (-not (Get-Command -Name $fn -ErrorAction SilentlyContinue)) { $unresolved += $fn }
+    if (-not (Test-Path -LiteralPath $file)) {
+        Write-Host ("  SKIP  {0} (not present)" -f $rel) -ForegroundColor DarkGray
+        continue
     }
-    Assert-Equal -Expected 0 -Actual $unresolved.Count -Name ("{0}: all {1} LDPlayerROG functions resolve" -f $rel, $ours.Count)
-    if ($unresolved.Count -gt 0) {
-        Write-Host ("        unresolved: " + ($unresolved -join ", ")) -ForegroundColor Red
+
+    try {
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
+
+        # FindAll returns a single object when there is exactly one match, so
+        # force an array before calling a method on each element.
+        $nodes = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true))
+        $called = New-Object System.Collections.ArrayList
+        foreach ($n in $nodes) {
+            $name = ""
+            try { $name = [string]$n.GetCommandName() } catch { $name = "" }
+            if (-not [string]::IsNullOrWhiteSpace($name)) { [void]$called.Add($name) }
+        }
+
+        $ours = @($called | Sort-Object -Unique | Where-Object { $_ -match $ownFunctionPattern })
+
+        $unresolved = @()
+        foreach ($fn in $ours) {
+            if (-not (Get-Command -Name $fn -ErrorAction SilentlyContinue)) { $unresolved += $fn }
+        }
+        Assert-Equal -Expected 0 -Actual $unresolved.Count -Name ("{0}: all {1} LDPlayerROG functions resolve" -f $rel, $ours.Count)
+        if ($unresolved.Count -gt 0) {
+            Write-Host ("        unresolved: " + ($unresolved -join ", ")) -ForegroundColor Red
+        }
+    }
+    catch {
+        Assert-True -Condition $false -Name ("{0}: AST scan completed" -f $rel)
+        Write-Host ("        {0}" -f $_.Exception.Message) -ForegroundColor Red
     }
 }
 
