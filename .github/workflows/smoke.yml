@@ -9,6 +9,8 @@ jobs:
   smoke:
     name: End-to-end dry run against a fake LDPlayer
     runs-on: windows-latest
+    env:
+      LDROG_LOG: ${{ runner.temp }}\ldrog-smoke.log
     steps:
       - uses: actions/checkout@v4
 
@@ -79,9 +81,7 @@ jobs:
         run: |
           $out = & .\LDPlayerROG.ps1 -Action detect -Quiet 2>&1 | ForEach-Object { "$_" }
           $rc = $LASTEXITCODE
-          $body = @("### detect exit: $rc", "", '```', ($out | Out-String), '```') -join "`n"
-          $body | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          $out | Write-Host
+          $out | Tee-Object -FilePath $env:LDROG_LOG -Append | Write-Host
           if ($rc -ne 0) { throw "detect failed: $rc" }
 
       - name: list
@@ -167,3 +167,14 @@ jobs:
             $lines += '```'
           }
           ($lines -join "`n") | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ldrog-smoke-diagnostics
+          path: |
+            ${{ runner.temp }}\ldrog-smoke.log
+            ${{ runner.temp }}\LDPlayerFake\vms\config\*
+            ${{ env.LOCALAPPDATA }}\LDPlayerROG\**
+          if-no-files-found: warn
