@@ -42,8 +42,14 @@ function Assert-Equal {
 }
 
 function Assert-True {
-    param([bool]$Condition, [string]$Name)
-    if ($Condition) {
+    param($Condition, [string]$Name)
+    # Do not use [bool] here: Get-Command/array results do not convert to
+    # Boolean and would throw a terminating error instead of failing the test.
+    $truthy = $false
+    if ($null -ne $Condition) {
+        try { $truthy = [bool][System.Management.Automation.LanguagePrimitives]::IsTrue($Condition) } catch { $truthy = $false }
+    }
+    if ($truthy) {
         $script:Pass++
         Write-Host ("  PASS  {0}" -f $Name) -ForegroundColor Green
     }
@@ -71,7 +77,7 @@ Write-Host "=====================" -ForegroundColor Cyan
 # Load through the central loader so the tests exercise the same path as
 # the CLI, GUI and tools.
 . (Join-Path $repoRoot "src\lib\00-load.ps1")
-Assert-True -Condition (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue) -Name "central loader present"
+Assert-True -Condition ($null -ne (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue)) -Name "central loader present"
 [void](Import-LDPlayerRogLib -Root $repoRoot)
 Initialize-Log -Quiet
 
