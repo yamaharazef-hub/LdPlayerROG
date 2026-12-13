@@ -3,13 +3,40 @@
     Publishes a CI result (or any text report) as a GitHub check run.
 
 .DESCRIPTION
-    Used by the workflows so results are readable through the API even when job
-    logs and artifacts are not reachable from the environment that inspects the
-    run.
+    Two usage modes:
 
-    Requires a token with checks:write (the workflow's GITHUB_TOKEN is enough).
-    Failure to publish is reported but never fails the build by itself.
+    1. Dot-source and call the function (same scope):
+         . .\tools\Publish-CheckRun.ps1
+         Publish-CheckRun -Name "..." -Output $lines -ExitCode $LASTEXITCODE
+
+    2. Run as a script (safe when the producer ran in a child scope):
+         $lines | ConvertTo-Json | Out-File results.json
+         .\tools\Publish-CheckRun.ps1 -Name "..." -InputFile results.json -ExitCode $rc
+
+    Requires a token with checks:write (the workflow GITHUB_TOKEN is enough).
+    Failures to publish are reported but never fail the build by themselves.
 #>
+
+[CmdletBinding(DefaultParameterSetName = "Inline")]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$Name,
+
+    [Parameter(ParameterSetName = "Inline")]
+    [AllowEmptyCollection()]
+    [AllowNull()]
+    [object]$Output,
+
+    [Parameter(ParameterSetName = "File", Mandatory = $true)]
+    [string]$InputFile,
+
+    [int]$ExitCode = 0,
+
+    [string]$Repository = "",
+    [string]$Sha = "",
+    [string]$Token = "",
+    [int]$MaxChars = 60000
+)
 
 function Publish-CheckRun {
     [CmdletBinding()]
@@ -73,4 +100,25 @@ function Publish-CheckRun {
         Write-Host "Could not publish check run: $($_.Exception.Message)"
         return $false
     }
+}
+
+# --- Script mode -----------------------------------------------------------
+# $MyInvocation.InvocationName is "." or "&" when dot-sourced/imported.
+$invokedAsScript = ($MyInvocation.InvocationName -ne "." -and $MyInvocation.InvocationName -ne "&")
+if ($invokedAsScript -and $PSCmdlet.ParameterSetName -eq "File") {
+    $lines = @()
+    if (Test-Path -LiteralPath $InputFile) {
+        $raw = Get-Content -LiteralPath $InputFile -Raw
+        if (-not [string]::IsNullOrWhiteSpace($raw)) {
+            try {
+                $parsed = ConvertFrom-Json -InputObject $raw
+                if ($parsed -is [System.Array]) { $lines = @($parsed) }
+                else { $lines = @($raw) }
+            }
+            catch {
+                $lines = @($raw -split "`r?`n")
+            }
+        }
+    }
+    [void](Publish-CheckRun -Name $Name -Output $lines -ExitCode $ExitCode -Repository $Repository -Sha $Sha -Token $Token -MaxChars $MaxChars)
 }
