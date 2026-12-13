@@ -1,0 +1,152 @@
+name: CI
+
+permissions:
+  contents: read
+  checks: write
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  powershell51:
+    name: PowerShell 5.1 on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse every script
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bad = 0
+          foreach ($f in @(Get-ChildItem -Recurse -File -Include *.ps1)) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $bad++
+              Write-Host "PARSE FAIL: $($f.Name)"
+              foreach ($e in $errors) { Write-Host "  line $($e.Extent.StartLineNumber): $($e.Message)" }
+            }
+            else { Write-Host "OK: $($f.Name)" }
+          }
+          if ($bad -gt 0) { throw "$bad script(s) failed to parse" }
+
+      - name: Unit tests
+        shell: powershell
+        run: |
+          # Capture everything, then decide from the summary line.
+          $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
+          $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
+          Remove-Item $marker -ErrorAction SilentlyContinue
+          # A child process is the only reliable way to capture Write-Host on both engines.
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1 > $out 2>&1
+          $text = Get-Content -LiteralPath $out -Raw
+          $m = [regex]::Match($text, "PASS:\s*(\d+)\s+FAIL:\s*(\d+)")
+          $result = "unknown"
+          if ($m.Success) {
+            $result = "pass"
+            if ([int]$m.Groups[2].Value -gt 0) { $result = "fail" }
+            Write-Host ("summary: " + $m.Value)
+          }
+          Set-Content -LiteralPath $marker -Value $result -Encoding ascii
+          if ($result -ne "pass") { throw "Unit tests did not pass ($result)" }
+
+      - name: Publish results
+        if: always()
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LABEL: "5.1"
+        run: |
+          $text = "(no output)"
+          $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
+          if (Test-Path -LiteralPath $out) { $text = Get-Content -LiteralPath $out -Raw }
+          if ($text.Length -gt 60000) { $text = $text.Substring($text.Length - 60000) }
+          $conclusion = "failure"
+          $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
+          if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq "pass")) { $conclusion = "success" }
+          $body = @{
+            name = "unit tests (PS $env:LABEL)"
+            head_sha = "${{ github.sha }}"
+            status = "completed"
+            conclusion = $conclusion
+            output = @{ title = "unit tests (PS $env:LABEL)"; summary = $text }
+          } | ConvertTo-Json -Depth 6
+          try {
+            Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/${{ github.repository }}/check-runs" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" } -Body $body -ContentType "application/json" | Out-Null
+            Write-Host "published"
+          }
+          catch { Write-Host "publish failed: $($_.Exception.Message)" }
+
+  powershell7:
+    name: PowerShell 7 on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse every script
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bad = 0
+          foreach ($f in @(Get-ChildItem -Recurse -File -Include *.ps1)) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $bad++
+              Write-Host "PARSE FAIL: $($f.Name)"
+              foreach ($e in $errors) { Write-Host "  line $($e.Extent.StartLineNumber): $($e.Message)" }
+            }
+            else { Write-Host "OK: $($f.Name)" }
+          }
+          if ($bad -gt 0) { throw "$bad script(s) failed to parse" }
+
+      - name: Unit tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
+          $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
+          Remove-Item $marker -ErrorAction SilentlyContinue
+          # A child process is the only reliable way to capture Write-Host on both engines.
+          pwsh -NoProfile -File .\tests\Run-Tests.ps1 > $out 2>&1
+          $text = Get-Content -LiteralPath $out -Raw
+          $m = [regex]::Match($text, "PASS:\s*(\d+)\s+FAIL:\s*(\d+)")
+          $result = "unknown"
+          if ($m.Success) {
+            $result = "pass"
+            if ([int]$m.Groups[2].Value -gt 0) { $result = "fail" }
+            Write-Host ("summary: " + $m.Value)
+          }
+          Set-Content -LiteralPath $marker -Value $result -Encoding ascii
+          if ($result -ne "pass") { throw "Unit tests did not pass ($result)" }
+
+      - name: Publish results
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LABEL: "7"
+        run: |
+          $text = "(no output)"
+          $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
+          if (Test-Path -LiteralPath $out) { $text = Get-Content -LiteralPath $out -Raw }
+          if ($text.Length -gt 60000) { $text = $text.Substring($text.Length - 60000) }
+          $conclusion = "failure"
+          $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
+          if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq "pass")) { $conclusion = "success" }
+          $body = @{
+            name = "unit tests (PS $env:LABEL)"
+            head_sha = "${{ github.sha }}"
+            status = "completed"
+            conclusion = $conclusion
+            output = @{ title = "unit tests (PS $env:LABEL)"; summary = $text }
+          } | ConvertTo-Json -Depth 6
+          try {
+            Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/${{ github.repository }}/check-runs" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" } -Body $body -ContentType "application/json" | Out-Null
+            Write-Host "published"
+          }
+          catch { Write-Host "publish failed: $($_.Exception.Message)" }
