@@ -18,13 +18,15 @@ $ErrorActionPreference = "Stop"
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent $scriptRoot
 
-# Central loader (src\lib\00-load.ps1) - same function set as the CLI.
+# Central module list (src/lib/00-load.ps1). A function cannot dot-source into
+# its caller's scope, so the loader resolves paths and we dot-source them here.
 . (Join-Path $repoRoot "src\lib\00-load.ps1")
-if (-not (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue)) {
-    [System.Windows.Forms.MessageBox]::Show("Loader missing:`n$repoRoot\src\lib\00-load.ps1`n`nExtract the full ZIP again.", "LDPlayerROG") | Out-Null
-    exit 1
+if ($null -eq (Get-Command -Name "Get-LDPlayerRogModulePath" -ErrorAction SilentlyContinue)) {
+    $msg = "Loader missing: $repoRoot\src\lib\00-load.ps1 - extract the full ZIP again."
+    [System.Windows.Forms.MessageBox]::Show($msg, "LDPlayerROG") | Out-Null
+    throw $msg
 }
-[void](Import-LDPlayerRogLib -Root $repoRoot)
+foreach ($__module in (Get-LDPlayerRogModulePath -Root $repoRoot)) { . $__module }
 
 $stateRoot = Join-Path $env:LOCALAPPDATA "LDPlayerROG"
 Initialize-Log -Path (Join-Path (Join-Path $stateRoot "logs") ("gui-{0}.log" -f (Get-Date -Format "yyyyMMdd-HHmmss"))) -Quiet

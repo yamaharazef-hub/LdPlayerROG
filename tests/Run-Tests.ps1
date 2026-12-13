@@ -74,11 +74,13 @@ Write-Host "=====================" -ForegroundColor Cyan
 # ---------------------------------------------------------------------------
 #  Load libraries
 # ---------------------------------------------------------------------------
-# Load through the central loader so the tests exercise the same path as
-# the CLI, GUI and tools.
+# Central module list (src/lib/00-load.ps1). A function cannot dot-source into
+# its caller's scope, so the loader resolves paths and we dot-source them here.
 . (Join-Path $repoRoot "src\lib\00-load.ps1")
-Assert-True -Condition ($null -ne (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue)) -Name "central loader present"
-[void](Import-LDPlayerRogLib -Root $repoRoot)
+if ($null -eq (Get-Command -Name "Get-LDPlayerRogModulePath" -ErrorAction SilentlyContinue)) {
+    throw "Loader missing: $repoRoot\src\lib\00-load.ps1 (is the repository complete?)"
+}
+foreach ($__module in (Get-LDPlayerRogModulePath -Root $repoRoot)) { . $__module }
 Initialize-Log -Quiet
 
 # ---------------------------------------------------------------------------

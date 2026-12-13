@@ -24,12 +24,13 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-# One central loader - keeps this tool in sync with every other entry point.
+# Central module list (src/lib/00-load.ps1). A function cannot dot-source into
+# its caller's scope, so the loader resolves paths and we dot-source them here.
 . (Join-Path $repoRoot "src\lib\00-load.ps1")
-if (-not (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue)) {
-    throw "Loader missing: $repoRoot\src\lib\00-load.ps1 (is the repository incomplete?)"
+if ($null -eq (Get-Command -Name "Get-LDPlayerRogModulePath" -ErrorAction SilentlyContinue)) {
+    throw "Loader missing: $repoRoot\src\lib\00-load.ps1 (is the repository complete?)"
 }
-[void](Import-LDPlayerRogLib -Root $repoRoot)
+foreach ($__module in (Get-LDPlayerRogModulePath -Root $repoRoot)) { . $__module }
 Initialize-Log -Quiet
 
 $problems = New-Object System.Collections.ArrayList

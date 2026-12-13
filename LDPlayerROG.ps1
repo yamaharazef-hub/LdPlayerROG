@@ -91,14 +91,13 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 # ---------------------------------------------------------------------------
 #  Load the libraries
 # ---------------------------------------------------------------------------
-# All libraries are loaded through one central loader (src\lib\00-load.ps1)
-# so every entry point sees exactly the same function set.
+# Central module list (src/lib/00-load.ps1). A function cannot dot-source into
+# its caller's scope, so the loader resolves paths and we dot-source them here.
 . (Join-Path $scriptRoot "src\lib\00-load.ps1")
-if (-not (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue)) {
-    throw "Loader missing: $scriptRoot\src\lib\00-load.ps1 (run the script from the repository folder)."
+if ($null -eq (Get-Command -Name "Get-LDPlayerRogModulePath" -ErrorAction SilentlyContinue)) {
+    throw "Loader missing: $scriptRoot\src\lib\00-load.ps1 (is the repository complete?)"
 }
-[void](Import-LDPlayerRogLib -Root $scriptRoot)
-$libFiles = @("src\lib\00-load.ps1")
+foreach ($__module in (Get-LDPlayerRogModulePath -Root $scriptRoot)) { . $__module }
 
 # ---------------------------------------------------------------------------
 #  State + logging

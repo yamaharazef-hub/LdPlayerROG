@@ -1,21 +1,6 @@
 <#
 .SYNOPSIS
     Single source of truth for loading the LDPlayerROG libraries.
-
-.DESCRIPTION
-    Every entry point (CLI, GUI, Verify-Install, test harness) loads its
-    libraries through Import-LDPlayerRogLib instead of keeping its own list.
-
-    Background: tools\Verify-Install.ps1 shipped with a hand-maintained
-    dot-source list that omitted 20-planner.ps1 and 35-host.ps1, so it crashed
-    with "Get-MemoryPlan is not recognized". A central list plus a coverage
-    test prevents that class of bug from coming back.
-
-    Load order matters:
-      05-logging   is used by everything else
-      00-core      is the portability layer (no dependencies)
-      10-toolchain depends on logging
-      15..45       depend on core/toolchain in that order
 #>
 
 $script:LdRogLibFiles = @(
@@ -31,50 +16,54 @@ $script:LdRogLibFiles = @(
     "45-gamermode.ps1"
 )
 
-function Import-LDPlayerRogLib {
+function Get-LDPlayerRogModulePath {
     <#
     .SYNOPSIS
-        Dot-sources every LDPlayerROG library module exactly once.
+        Returns the full paths of every library module in load order.
 
-    .PARAMETER Root
-        Repository root (the folder that contains LDPlayerROG.ps1 and src\).
-        Defaults to this file's grandparent, i.e. src\lib\..\..\ .
+    .DESCRIPTION
+        A function cannot dot-source into its caller's scope (that is a language
+        rule), so the loader only RESOLVES the list and the entry point
+        dot-sources it. Callers use:
 
-    .PARAMETER Quiet
-        Accepted for symmetry; loading never writes output.
+            . (Join-Path $root "src\lib\00-load.ps1")
+            foreach ($m in (Get-LDPlayerRogModulePath -Root $root)) { . $m }
+
+        Get-LDPlayerRogRootPath keeps the root computation in one place.
     #>
     [CmdletBinding()]
-    param(
-        [string]$Root = "",
-        [switch]$Quiet
-    )
+    param([string]$Root = "")
 
-    if ([string]::IsNullOrWhiteSpace($Root)) {
-        $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $PSScriptRoot }
-    }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-LDPlayerRogRootPath }
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
         throw "LDPlayerROG root not found: $Root"
     }
 
-    $loaded = @()
+    $paths = @()
     foreach ($name in $script:LdRogLibFiles) {
-        $path = Join-Path $Root (Join-Path "src\lib" $name)
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-            throw "Missing library file: $path (is the repository incomplete?)"
+        $p = Join-Path $Root (Join-Path "src\lib" $name)
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
+            throw "Missing library file: $p (is the repository incomplete?)"
         }
-        . $path
-        $loaded += $name
+        $paths += $p
     }
+    return $paths
+}
 
-    Write-Verbose ("Loaded {0} LDPlayerROG modules from {1}" -f $loaded.Count, $Root)
-    return $loaded
+function Get-LDPlayerRogRootPath {
+    <#
+    .SYNOPSIS
+        Repository root derived from this file (src\lib -> src -> repo).
+    #>
+    [CmdletBinding()]
+    param()
+    return (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 }
 
 function Get-LDPlayerRogLibFiles {
     <#
     .SYNOPSIS
-        Returns the library file list (used by tests to verify coverage).
+        Returns the library file names (used by tests to verify coverage).
     #>
     [CmdletBinding()]
     param()
