@@ -162,6 +162,10 @@ jobs:
           $stepLog = Join-Path $env:RUNNER_TEMP "step-detect.log"
           $sum += "### detect"
           if (Test-Path $stepLog) { $sum += '```'; $sum += (Get-Content $stepLog -Raw); $sum += '```' } else { $sum += "(no log)" }
+          $sum += ""
+          $sum += "### dry run"
+          $dryLog = Join-Path $env:RUNNER_TEMP "step-dryrun.log"
+          if (Test-Path $dryLog) { $sum += '```'; $sum += (Get-Content $dryLog -Raw); $sum += '```' } else { $sum += "(no log)" }
           $cfg = Join-Path $env:GITHUB_WORKSPACE ".fake-ldplayer\vms\config\leidian0.config"
           $sum += "### config now"
           if (Test-Path $cfg) { $sum += '```'; $sum += (Get-Content $cfg -Raw); $sum += '```' }
