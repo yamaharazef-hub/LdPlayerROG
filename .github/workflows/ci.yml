@@ -10,14 +10,22 @@ on:
   workflow_dispatch:
 
 jobs:
-  powershell51:
-    name: PowerShell 5.1 on Windows
+  powershell:
+    name: PowerShell ${{ matrix.label }} on Windows
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: "5.1"
+            exe: powershell
+          - label: "7"
+            exe: pwsh
     steps:
       - uses: actions/checkout@v4
 
       - name: Parse every script
-        shell: powershell
+        shell: ${{ matrix.exe }}
         run: |
           $ErrorActionPreference = "Stop"
           $files = @(Get-ChildItem -Recurse -File -Include *.ps1)
@@ -36,52 +44,47 @@ jobs:
           if ($bad -gt 0) { throw "$bad script(s) failed to parse" }
 
       - name: Run unit tests
-        shell: powershell
+        shell: ${{ matrix.exe }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = "Continue"
+          $outFile = Join-Path $env:RUNNER_TEMP "test-output.txt"
           $output = @(& .\tests\Run-Tests.ps1 6>&1 2>&1 3>&1 4>&1 | ForEach-Object { "$_" })
           $rc = $LASTEXITCODE
+          $output | Out-File -FilePath $outFile -Encoding utf8
           $output | Write-Host
-          $jsonFile = Join-Path $env:RUNNER_TEMP "test-output.json"
-          ConvertTo-Json -InputObject $output -Depth 4 | Out-File -FilePath $jsonFile -Encoding utf8
-          & .\tools\Publish-CheckRun.ps1 -Name "unit tests (powershell 5.1)" -InputFile $jsonFile -ExitCode $rc
-          if ($rc -ne 0) { throw "Tests failed with exit code $rc" }
+          Write-Host "exit code: $rc"
 
-  powershell7:
-    name: PowerShell 7 on Windows
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Parse every script
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $files = @(Get-ChildItem -Recurse -File -Include *.ps1)
-          $bad = 0
-          foreach ($f in $files) {
-            $tokens = $null
-            $errors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
-            if ($errors.Count -gt 0) {
-              $bad++
-              Write-Host "PARSE FAIL: $($f.FullName)"
-              foreach ($e in $errors) { Write-Host "  line $($e.Extent.StartLineNumber): $($e.Message)" }
-            }
-            else { Write-Host "OK: $($f.Name)" }
+          # Publish for remote inspection: job logs are not always reachable.
+          try {
+            $summary = ($output | Out-String)
+            if ($summary.Length -gt 60000) { $summary = $summary.Substring($summary.Length - 60000) }
+            $conclusion = "success"
+            if ($rc -ne 0) { $conclusion = "failure" }
+            $body = @{
+              name = "unit tests (PS ${{ matrix.label }})"
+              head_sha = "${{ github.sha }}"
+              status = "completed"
+              conclusion = $conclusion
+              output = @{ title = "unit tests (PS ${{ matrix.label }})"; summary = $summary }
+            } | ConvertTo-Json -Depth 6
+            Invoke-RestMethod -Method Post `
+              -Uri "https://api.github.com/repos/${{ github.repository }}/check-runs" `
+              -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" } `
+              -Body $body -ContentType "application/json" | Out-Null
+            Write-Host "check run published"
           }
-          if ($bad -gt 0) { throw "$bad script(s) failed to parse" }
+          catch {
+            Write-Host "check run publish failed: $($_.Exception.Message)"
+          }
 
-      - name: Run unit tests
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $output = @(& .\tests\Run-Tests.ps1 6>&1 2>&1 3>&1 4>&1 | ForEach-Object { "$_" })
-          $rc = $LASTEXITCODE
-          $output | Write-Host
-          $jsonFile = Join-Path $env:RUNNER_TEMP "test-output.json"
-          ConvertTo-Json -InputObject $output -Depth 4 | Out-File -FilePath $jsonFile -Encoding utf8
-          & .\tools\Publish-CheckRun.ps1 -Name "unit tests (powershell 7)" -InputFile $jsonFile -ExitCode $rc
           if ($rc -ne 0) { throw "Tests failed with exit code $rc" }
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output-ps${{ matrix.label }}
+          path: ${{ runner.temp }}\test-output.txt
+          if-no-files-found: warn
