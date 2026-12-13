@@ -38,8 +38,13 @@ jobs:
         shell: powershell
         run: |
           $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
-          & .\tests\Run-Tests.ps1 *> $out
-          $code = $LASTEXITCODE
+          try {
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1 > $out 2>&1
+            $code = $LASTEXITCODE
+          } catch {
+            "LAUNCH ERROR: $($_.Exception.Message)" | Out-File -FilePath $out -Encoding utf8
+            $code = 98
+          }
           Get-Content -LiteralPath $out | Write-Host
           "EXITCODE=$code" | Out-File -FilePath $env:RUNNER_TEMP "test-exit.txt" -Encoding ascii
           if ($code -ne 0) { throw "Tests failed with exit code $code" }
@@ -99,8 +104,13 @@ jobs:
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
-          & .\tests\Run-Tests.ps1 *> $out
-          $code = $LASTEXITCODE
+          try {
+            pwsh -NoProfile -File .\tests\Run-Tests.ps1 > $out 2>&1
+            $code = $LASTEXITCODE
+          } catch {
+            "LAUNCH ERROR: $($_.Exception.Message)" | Out-File -FilePath $out -Encoding utf8
+            $code = 98
+          }
           Get-Content -LiteralPath $out | Write-Host
           "EXITCODE=$code" | Out-File -FilePath $env:RUNNER_TEMP "test-exit.txt" -Encoding ascii
           if ($code -ne 0) { throw "Tests failed with exit code $code" }

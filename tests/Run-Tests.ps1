@@ -13,6 +13,16 @@
 #>
 
 $ErrorActionPreference = "Stop"
+
+# A terminating error anywhere prints the exact location, so CI logs are useful
+# even when none of the test helpers got a chance to run.
+trap {
+    $msg = "FATAL: {0}`n  at {1}:{2}`n  {3}" -f $_.Exception.Message, $_.InvocationInfo.ScriptName, $_.InvocationInfo.ScriptLineNumber, $_.InvocationInfo.Line
+    Write-Host $msg -ForegroundColor Red
+    [Console]::Error.WriteLine($msg)
+    exit 99
+}
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $script:Pass = 0
 $script:Fail = 0
