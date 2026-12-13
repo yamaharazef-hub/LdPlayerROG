@@ -433,7 +433,7 @@ function Get-LDPlayerInstances {
 
         $title = $fields[1]
         $startedFlag = ConvertTo-PlainNumber -Value $fields[4] -Default 0
-        $pid = ConvertTo-PlainNumber -Value $fields[5] -Default 0
+        $procId = ConvertTo-PlainNumber -Value $fields[5] -Default 0
         $vboxPid = ConvertTo-PlainNumber -Value $fields[6] -Default 0
 
         $width = 0
@@ -456,7 +456,7 @@ function Get-LDPlayerInstances {
             Title     = $title
             Running   = $running
             Started   = $startedFlag
-            Pid       = $pid
+            Pid       = $procId
             VboxPid   = $vboxPid
             Width     = $width
             Height    = $height
