@@ -10,6 +10,21 @@ One button. Real hardware detection. Automatic CPU + RAM + GPU tuning. Measured,
 
 ---
 
+## Download
+
+**[LDPlayerROG-1.0.1.zip](https://github.com/yamaharazef-hub/LdPlayerROG/releases/download/v1.0.1/LDPlayerROG-1.0.1.zip)** — the whole tool in one folder.
+
+1. Download the zip and **extract it** with Explorer's *Extract All* (or 7-Zip).
+2. You get **one** folder called `LDPlayerROG`. Move it somewhere permanent, e.g.
+   `C:\Tools\LDPlayerROG`. Don't run it from inside the zip or from `Downloads`.
+3. Run `Verify-Setup.cmd` first, then `Optimize-LDPlayer.cmd`.
+
+> **Upgrading from 1.0.0?** Delete the old folder and use the new one. Don't copy
+> files over the top — 1.0.0 shipped with a broken library loader (that's the
+> `Get-MemoryPlan is not recognized` error) and the fix touches nearly every file.
+
+---
+
 ## What this is
 
 LDPlayer runs Android inside a virtual machine. Out of the box it gives that VM a

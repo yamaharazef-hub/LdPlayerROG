@@ -83,7 +83,7 @@ function Write-Banner {
 function Get-ToolVersion {
     [CmdletBinding()]
     param()
-    return "1.0.0"
+    return "1.0.1"
 }
 
 function Show-DiffTable {
