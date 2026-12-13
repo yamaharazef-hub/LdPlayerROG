@@ -12,6 +12,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Start a check run for inline diagnostics
+        id: diag
+        shell: powershell
+        run: |
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+          }
+          $body = @{
+            name = "ldrog-diagnostics"
+            head_sha = "${{ github.sha }}"
+            status = "in_progress"
+            started_at = (Get-Date).ToString("o")
+            output = @{ title = "Diagnostics"; summary = "pending" }
+          } | ConvertTo-Json -Depth 5
+          $r = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/${{ github.repository }}/check-runs" -Headers $headers -Body $body -ContentType "application/json"
+          "check_id=$($r.id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build a fake LDPlayer installation
         shell: powershell
         run: |
@@ -167,12 +187,34 @@ jobs:
           }
           ($lines -join "`n") | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
-      - name: upload diagnostics
+      - name: publish diagnostics to check-run output
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ldrog-smoke-diagnostics
-          path: |
-            ${{ runner.temp }}\ldrog-detect.log
-            ${{ runner.temp }}\LDPlayerFake\vms\config\*
-          if-no-files-found: warn
+        shell: powershell
+        run: |
+          $sum = @()
+          $sum += "### detect output"
+          $log = Join-Path $env:RUNNER_TEMP "ldrog-detect.log"
+          if (Test-Path $log) { $sum += '```'; $sum += (Get-Content $log -Raw); $sum += '```' } else { $sum += "(no detect log)" }
+          $sum += ""
+          $sum += "### fake config after run"
+          $cfg = Join-Path $env:LDPLAYERROG_PATH "vms\config\leidian0.config"
+          if (Test-Path $cfg) { $sum += '```'; $sum += (Get-Content $cfg -Raw); $sum += '```'; $sum += ("bak exists: " + (Test-Path ($cfg + ".bak"))) }
+          $sum += ""
+          $sum += "### state folder"
+          $stateRoot = Join-Path $env:LOCALAPPDATA "LDPlayerROG"
+          $sum += '```'
+          $sum += (Get-ChildItem -Recurse $stateRoot -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $sum += '```'
+          $text = ($sum -join "`n")
+          if ($text.Length -gt 60000) { $text = $text.Substring(0, 60000) }
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
+          $body = @{
+            status = "completed"
+            conclusion = "neutral"
+            completed_at = (Get-Date).ToString("o")
+            output = @{ title = "ldrog diagnostics"; summary = $text }
+          } | ConvertTo-Json -Depth 5
+          Invoke-RestMethod -Method Patch -Uri "https://api.github.com/repos/${{ github.repository }}/check-runs/${{ steps.diag.outputs.check_id }}" -Headers $headers -Body $body -ContentType "application/json" | Out-Null
+          Write-Host "published"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
