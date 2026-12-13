@@ -137,7 +137,7 @@ function Update-InstanceCombo {
     param($Instances)
     $script:cmbInstance.Items.Clear()
     foreach ($i in @($Instances)) {
-        $label = "[{0}] {1}{2}" -f $i.Index, $i.Title, $(if ($i.Running) { "  (running)" } else { "" })
+        $label = "[{0}] {1}{2}" -f $i.Index, $i.Title, $(if (Test-InstanceRunning -Instance $i) { "  (running)" } else { "" })
         [void]$script:cmbInstance.Items.Add([pscustomobject]@{ Label = $label; Instance = $i })
     }
     $script:cmbInstance.DisplayMember = "Label"
@@ -283,7 +283,7 @@ function Invoke-RestoreFromUi {
 
         Set-Busy $true
         $inst = Get-SelectedInstance
-        if ($null -ne $inst -and $inst.Running -and $null -ne $script:Context) {
+        if (Test-InstanceRunning -Instance $inst -and $null -ne $script:Context) {
             [void](Invoke-Exe -FilePath $script:Context.LDPlayer.ConsoleExe -ArgumentList @("quit", "--index", "$($inst.Index)") -IgnoreExitCode)
             Start-Sleep -Milliseconds 1500
         }
@@ -304,7 +304,7 @@ function Invoke-TuneFromUi {
     }
     $inst = Get-SelectedInstance
     if ($null -eq $inst) { Write-Ui "Select an instance." "WARN"; return }
-    if (-not $inst.Running) {
+    if (-not (Test-InstanceRunning -Instance $inst)) {
         Write-Ui "Start the instance and open your game, then tune." "WARN"
         return
     }

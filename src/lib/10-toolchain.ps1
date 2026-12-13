@@ -504,6 +504,21 @@ function ConvertFrom-CsvLine {
     return $fields.ToArray()
 }
 
+function Test-InstanceRunning {
+    <#
+    .SYNOPSIS
+        Strict-mode-safe running check for an instance object.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory = $true)] $Instance)
+
+    if ($null -eq $Instance) { return $false }
+    if ($null -ne $Instance.PSObject.Properties['Running'] -and [bool]$Instance.Running) { return $true }
+    if ($null -ne $Instance.PSObject.Properties['Started'] -and [int]$Instance.Started -ne 0) { return $true }
+    return $false
+}
+
 function Resolve-InstanceTarget {
     <#
     .SYNOPSIS

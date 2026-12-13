@@ -242,6 +242,7 @@ function Set-LDPlayerInstance {
     $console = $Context.LDPlayer.ConsoleExe
     $root = $Context.LDPlayer.Root
     $idx = [int]$Instance.Index
+    $isRunning = Test-InstanceRunning -Instance $Instance
     $result = [ordered]@{
         Index        = $idx
         ConsoleOk    = $false
@@ -250,11 +251,11 @@ function Set-LDPlayerInstance {
         Restarted    = $false
     }
 
-    if ($Instance.Running -and -not $Restart) {
+    if ($isRunning -and -not $Restart) {
         Write-Log -Level "WARN" -Message ("Instance {0} is running; ldconsole modify needs the instance stopped. Use -Restart to auto quit/relaunch." -f $idx)
     }
 
-    if ($Instance.Running -and $Restart) {
+    if ($isRunning -and $Restart) {
         Write-Log -Level "STEP" -Message ("Stopping instance {0} to apply settings..." -f $idx)
         [void](Invoke-Exe -FilePath $console -ArgumentList @("quit", "--index", "$idx") -TimeoutSeconds 90 -DryRun:$DryRun -IgnoreExitCode)
         Start-Sleep -Milliseconds 1500
@@ -346,7 +347,7 @@ function Set-LDPlayerInstance {
     }
 
     # --- Relaunch -----------------------------------------------------------
-    if ($Restart -or ($Instance.Running -and $Restart)) {
+    if ($Restart) {
         Write-Log -Level "STEP" -Message ("Starting instance {0}..." -f $idx)
         [void](Invoke-Exe -FilePath $console -ArgumentList @("launch", "--index", "$idx") -TimeoutSeconds 900 -DryRun:$DryRun -IgnoreExitCode)
         $result.Restarted = $true -and -not $DryRun

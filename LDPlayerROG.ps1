@@ -145,10 +145,11 @@ if ($instances.Count -eq 0) {
 
 $instance = Resolve-InstanceTarget -Instances $instances -Target $Target
 if ($null -eq $instance) {
-    Write-Log -Level "ERROR" -Message "Instance '$Target' not found. Use -Action list to see indexes/names."
+    $available = @($instances | ForEach-Object { "[{0}] {1}" -f $_.Index, $_.Title }) -join ", "
+    Write-Log -Level "ERROR" -Message "Instance '$Target' not found. Available: $available. Use -Action list to see indexes/names."
     exit 3
 }
-Write-Log -Level "INFO" -Message ("Target instance: [{0}] {1} (running={2}, {3}x{4} dpi {5})" -f $instance.Index, $instance.Title, $instance.Running, $instance.Width, $instance.Height, $instance.Dpi)
+Write-Log -Level "INFO" -Message ("Target instance: [{0}] {1} (running={2}, {3}x{4} dpi {5})" -f $instance.Index, $instance.Title, (Test-InstanceRunning -Instance $instance), $instance.Width, $instance.Height, $instance.Dpi)
 
 $adbExe = ""
 if (-not $NoAdb) {
@@ -176,7 +177,7 @@ if ($Action -eq "restore") {
         exit 4
     }
     $snap = $snaps[0]
-    if ($instance.Running) {
+    if (Test-InstanceRunning -Instance $instance) {
         Write-Log -Level "WARN" -Message "Instance is running; stopping it before restoring settings."
         if (-not $DryRun) {
             [void](Invoke-Exe -FilePath $ldp.ConsoleExe -ArgumentList @("quit", "--index", "$($instance.Index)") -TimeoutSeconds 90 -IgnoreExitCode)
@@ -293,7 +294,7 @@ if ($Action -eq "guests" -or $Action -eq "resetguest") {
         Write-Log -Level "ERROR" -Message "ADB not available. Install LDPlayer's platform-tools or run without -NoAdb."
         exit 5
     }
-    if (-not $instance.Running) {
+    if (-not (Test-InstanceRunning -Instance $instance)) {
         Write-Log -Level "WARN" -Message "Instance is not running; Android tweaks need a booted instance. Launch it first."
         exit 5
     }
@@ -343,7 +344,7 @@ $applyResult = Set-LDPlayerInstance -Context $context -Instance $instance -Plan 
 # ---------------------------------------------------------------------------
 if (-not $NoAdb -and -not [string]::IsNullOrWhiteSpace($adbExe)) {
     Write-Log -Level "HEAD" -Message "Android-level tuning (ADB)"
-    if (-not $instance.Running -and -not $Restart -and -not $DryRun) {
+    if (-not (Test-InstanceRunning -Instance $instance) -and -not $Restart -and -not $DryRun) {
         Write-Log -Level "WARN" -Message "Instance is stopped; skipping Android tweaks (they apply per boot). Relaunch with -Restart to include them."
     }
     else {
@@ -394,7 +395,7 @@ if ($Action -eq "tune") {
 Write-Log -Level "HEAD" -Message "Verification"
 $after = @(Get-LDPlayerInstances -ConsoleExe $ldp.ConsoleExe -DryRun:$DryRun) | Where-Object { $_.Index -eq $instance.Index } | Select-Object -First 1
 if ($null -ne $after) {
-    Write-Log -Level "INFO" -Message ("Instance now reports: {0}x{1} dpi {2}, running={3}" -f $after.Width, $after.Height, $after.Dpi, $after.Running)
+    Write-Log -Level "INFO" -Message ("Instance now reports: {0}x{1} dpi {2}, running={3}" -f $after.Width, $after.Height, $after.Dpi, (Test-InstanceRunning -Instance $after))
 }
 $cfgPath = Get-InstanceConfigPath -Root $ldp.Root -Index $instance.Index
 if ($applyResult.ConfigPatched.Count -gt 0) {
