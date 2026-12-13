@@ -91,25 +91,14 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 # ---------------------------------------------------------------------------
 #  Load the libraries
 # ---------------------------------------------------------------------------
-$libFiles = @(
-    "src\lib\05-logging.ps1",
-    "src\lib\00-core.ps1",
-    "src\lib\10-toolchain.ps1",
-    "src\lib\15-recovery.ps1",
-    "src\lib\20-planner.ps1",
-    "src\lib\25-applier.ps1",
-    "src\lib\30-guest.ps1",
-    "src\lib\35-host.ps1",
-    "src\lib\40-selftuner.ps1",
-    "src\lib\45-gamermode.ps1"
-)
-foreach ($f in $libFiles) {
-    $full = Join-Path $scriptRoot $f
-    if (-not (Test-Path -LiteralPath $full)) {
-        throw "Missing library file: $full (run the script from the repository folder)."
-    }
-    . $full
+# All libraries are loaded through one central loader (src\lib\00-load.ps1)
+# so every entry point sees exactly the same function set.
+. (Join-Path $scriptRoot "src\lib\00-load.ps1")
+if (-not (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue)) {
+    throw "Loader missing: $scriptRoot\src\lib\00-load.ps1 (run the script from the repository folder)."
 }
+[void](Import-LDPlayerRogLib -Root $scriptRoot)
+$libFiles = @("src\lib\00-load.ps1")
 
 # ---------------------------------------------------------------------------
 #  State + logging

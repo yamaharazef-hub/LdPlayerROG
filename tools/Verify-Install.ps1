@@ -24,9 +24,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-foreach ($l in @("src\lib\05-logging.ps1", "src\lib\00-core.ps1", "src\lib\10-toolchain.ps1")) {
-    . (Join-Path $repoRoot $l)
+# One central loader - keeps this tool in sync with every other entry point.
+. (Join-Path $repoRoot "src\lib\00-load.ps1")
+if (-not (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue)) {
+    throw "Loader missing: $repoRoot\src\lib\00-load.ps1 (is the repository incomplete?)"
 }
+[void](Import-LDPlayerRogLib -Root $repoRoot)
 Initialize-Log -Quiet
 
 $problems = New-Object System.Collections.ArrayList

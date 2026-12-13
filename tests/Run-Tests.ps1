@@ -58,20 +58,67 @@ Write-Host "=====================" -ForegroundColor Cyan
 # ---------------------------------------------------------------------------
 #  Load libraries
 # ---------------------------------------------------------------------------
-$libs = @(
-    "src\lib\05-logging.ps1",
-    "src\lib\00-core.ps1",
-    "src\lib\10-toolchain.ps1",
-    "src\lib\15-recovery.ps1",
-    "src\lib\20-planner.ps1",
-    "src\lib\25-applier.ps1",
-    "src\lib\30-guest.ps1",
-    "src\lib\35-host.ps1",
-    "src\lib\40-selftuner.ps1",
-    "src\lib\45-gamermode.ps1"
-)
-foreach ($l in $libs) { . (Join-Path $repoRoot $l) }
+# Load through the central loader so the tests exercise the same path as
+# the CLI, GUI and tools.
+. (Join-Path $repoRoot "src\lib\00-load.ps1")
+Assert-True -Condition (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue) -Name "central loader present"
+[void](Import-LDPlayerRogLib -Root $repoRoot)
 Initialize-Log -Quiet
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "0. Loader coverage - every entry point resolves every function" -ForegroundColor Yellow
+
+# Regression test for the bug where tools\Verify-Install.ps1 loaded only 3 of
+# the 10 libraries and crashed on Get-MemoryPlan at runtime.
+$entryPoints = @(
+    "LDPlayerROG.ps1",
+    "gui\LDPlayerROG-GUI.ps1",
+    "tools\Verify-Install.ps1",
+    "tests\Run-Tests.ps1"
+)
+
+foreach ($rel in $entryPoints) {
+    $file = Join-Path $repoRoot $rel
+    if (-not (Test-Path -LiteralPath $file)) { continue }
+
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
+
+    # Every command name invoked in the file.
+    $called = @($ast.FindAll({
+        param($node)
+        $node -is [System.Management.Automation.Language.CommandAst]
+    }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Sort-Object -Unique)
+
+    # Only look at LDPlayerROG's own Verb-Noun vocabulary, so we do not chase
+    # built-in cmdlets that may legitimately be missing on the host.
+    $ours = @($called | Where-Object { $_ -match '^(?i)(Get|Set|New|Test|Resolve|Invoke|Import|Initialize|Restore|Register|Clear|Remove|Stop|Start|Connect|Format|Show|Write-(Log|Banner|SummaryBox|Ui|DiffTable)|Read-InstanceConfig|Write-InstanceConfig|Find-ConfigKeys|Measure-FramePacing|Split-ConsoleOutputLines|ConvertFrom-CsvLine|ConvertFrom-JsonCompat|ConvertTo-JsonCompat|ConvertTo-HashtableDeep|ConvertTo-PlainNumber|ConvertTo-ProcessArgumentString|Remove-JsonComments|Read-GfxInfoTotals)$' })
+
+    $unresolved = @()
+    foreach ($fn in $ours) {
+        if (-not (Get-Command -Name $fn -ErrorAction SilentlyContinue)) { $unresolved += $fn }
+    }
+    Assert-Equal -Expected 0 -Actual $unresolved.Count -Name ("{0}: all {1} LDPlayerROG functions resolve" -f $rel, $ours.Count)
+    if ($unresolved.Count -gt 0) {
+        Write-Host ("        unresolved: " + ($unresolved -join ", ")) -ForegroundColor Red
+    }
+}
+
+# The specific historical failure: Verify-Install must see the planner + host modules.
+foreach ($required in @("Get-MemoryPlan", "New-OptimizationPlan", "Test-VirtualizationEnabled", "Set-LDPlayerGpuPreference", "Get-HostReadiness")) {
+    Assert-True -Condition ($null -ne (Get-Command -Name $required -ErrorAction SilentlyContinue)) -Name ("{0} is loaded" -f $required)
+}
+
+# The loader list must match the files on disk (no module silently forgotten).
+$listed = @(Get-LDPlayerRogLibFiles)
+$onDisk = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot "src\lib") -Filter *.ps1 |
+    Where-Object { $_.Name -ne "00-load.ps1" } | ForEach-Object { $_.Name })
+$missing = @($onDisk | Where-Object { $listed -notcontains $_ })
+$ghost = @($listed | Where-Object { $onDisk -notcontains $_ })
+Assert-Equal -Expected 0 -Actual $missing.Count -Name "no module on disk is missing from the loader list"
+Assert-Equal -Expected 0 -Actual $ghost.Count -Name "loader list references no non-existent module"
 
 # ---------------------------------------------------------------------------
 Write-Host ""

@@ -18,21 +18,13 @@ $ErrorActionPreference = "Stop"
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent $scriptRoot
 
-$libs = @(
-    "src\lib\05-logging.ps1",
-    "src\lib\00-core.ps1",
-    "src\lib\10-toolchain.ps1",
-    "src\lib\15-recovery.ps1",
-    "src\lib\20-planner.ps1",
-    "src\lib\25-applier.ps1",
-    "src\lib\30-guest.ps1",
-    "src\lib\35-host.ps1",
-    "src\lib\40-selftuner.ps1",
-    "src\lib\45-gamermode.ps1"
-)
-foreach ($lib in $libs) {
-    . (Join-Path $repoRoot $lib)
+# Central loader (src\lib\00-load.ps1) - same function set as the CLI.
+. (Join-Path $repoRoot "src\lib\00-load.ps1")
+if (-not (Get-Command -Name "Import-LDPlayerRogLib" -ErrorAction SilentlyContinue)) {
+    [System.Windows.Forms.MessageBox]::Show("Loader missing:`n$repoRoot\src\lib\00-load.ps1`n`nExtract the full ZIP again.", "LDPlayerROG") | Out-Null
+    exit 1
 }
+[void](Import-LDPlayerRogLib -Root $repoRoot)
 
 $stateRoot = Join-Path $env:LOCALAPPDATA "LDPlayerROG"
 Initialize-Log -Path (Join-Path (Join-Path $stateRoot "logs") ("gui-{0}.log" -f (Get-Date -Format "yyyyMMdd-HHmmss"))) -Quiet
