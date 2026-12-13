@@ -79,7 +79,8 @@ jobs:
         run: |
           $out = & .\LDPlayerROG.ps1 -Action detect -Quiet 2>&1 | ForEach-Object { "$_" }
           $rc = $LASTEXITCODE
-          $out | Tee-Object -FilePath $env:LDROG_LOG -Append | Write-Host
+          $out | Write-Host
+          $out | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "ldrog-detect.log") -Encoding utf8
           if ($rc -ne 0) { throw "detect failed: $rc" }
 
       - name: list
@@ -172,7 +173,6 @@ jobs:
         with:
           name: ldrog-smoke-diagnostics
           path: |
-            ${{ runner.temp }}\ldrog-smoke.log
+            ${{ runner.temp }}\ldrog-detect.log
             ${{ runner.temp }}\LDPlayerFake\vms\config\*
-            ${{ env.LOCALAPPDATA }}\LDPlayerROG\**
           if-no-files-found: warn
