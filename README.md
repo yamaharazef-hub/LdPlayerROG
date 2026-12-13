@@ -12,11 +12,12 @@ One button. Real hardware detection. Automatic CPU + RAM + GPU tuning. Measured,
 
 ## Download
 
-**[LDPlayerROG-1.0.1.zip](https://github.com/yamaharazef-hub/LdPlayerROG/releases/download/v1.0.1/LDPlayerROG-1.0.1.zip)** — the whole tool in one folder.
+**[Download v1.0.1 (zip)](https://github.com/yamaharazef-hub/LdPlayerROG/archive/refs/tags/v1.0.1.zip)** — the whole tool, auto-built by GitHub from the release tag.
 
 1. Download the zip and **extract it** with Explorer's *Extract All* (or 7-Zip).
-2. You get **one** folder called `LDPlayerROG`. Move it somewhere permanent, e.g.
-   `C:\Tools\LDPlayerROG`. Don't run it from inside the zip or from `Downloads`.
+2. You get **one** folder called `LdPlayerROG-1.0.1`. Rename it to `LDPlayerROG` (no
+   spaces, no version) and move it somewhere permanent, e.g. `C:\Tools\LDPlayerROG`.
+   Don't run it from inside the zip or straight out of `Downloads`.
 3. Run `Verify-Setup.cmd` first, then `Optimize-LDPlayer.cmd`.
 
 > **Upgrading from 1.0.0?** Delete the old folder and use the new one. Don't copy
