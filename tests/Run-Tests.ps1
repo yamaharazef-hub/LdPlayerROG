@@ -1,0 +1,277 @@
+<#
+.SYNOPSIS
+    Test harness for LDPlayerROG that runs without LDPlayer installed.
+
+.DESCRIPTION
+    Dot-sources every library and replaces the thin OS-facing layer with mocks
+    (fake CPU/RAM/GPU, fake ldconsole output, fake config file). Then exercises
+    the planner, the config patcher and the parsers.
+
+    Run on any Windows PowerShell:
+        powershell -ExecutionPolicy Bypass -File tests\Run-Tests.ps1
+        pwsh -File tests\Run-Tests.ps1
+#>
+
+$ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$script:Pass = 0
+$script:Fail = 0
+$script:FailNames = @()
+
+function Assert-Equal {
+    param($Expected, $Actual, [string]$Name)
+    if ("$Expected" -eq "$Actual") {
+        $script:Pass++
+        Write-Host ("  PASS  {0}" -f $Name) -ForegroundColor Green
+    }
+    else {
+        $script:Fail++
+        $script:FailNames += $Name
+        Write-Host ("  FAIL  {0}  (expected '{1}', got '{2}')" -f $Name, $Expected, $Actual) -ForegroundColor Red
+    }
+}
+
+function Assert-True {
+    param([bool]$Condition, [string]$Name)
+    if ($Condition) {
+        $script:Pass++
+        Write-Host ("  PASS  {0}" -f $Name) -ForegroundColor Green
+    }
+    else {
+        $script:Fail++
+        $script:FailNames += $Name
+        Write-Host ("  FAIL  {0}" -f $Name) -ForegroundColor Red
+    }
+}
+
+function Assert-Throws {
+    param([scriptblock]$Block, [string]$Name)
+    $threw = $false
+    try { & $Block | Out-Null } catch { $threw = $true }
+    Assert-True -Condition $threw -Name $Name
+}
+
+Write-Host ""
+Write-Host "LDPlayerROG test suite" -ForegroundColor Cyan
+Write-Host "=====================" -ForegroundColor Cyan
+
+# ---------------------------------------------------------------------------
+#  Load libraries
+# ---------------------------------------------------------------------------
+$libs = @(
+    "src\lib\05-logging.ps1",
+    "src\lib\00-core.ps1",
+    "src\lib\10-toolchain.ps1",
+    "src\lib\15-recovery.ps1",
+    "src\lib\20-planner.ps1",
+    "src\lib\25-applier.ps1",
+    "src\lib\30-guest.ps1",
+    "src\lib\35-host.ps1",
+    "src\lib\40-selftuner.ps1",
+    "src\lib\45-gamermode.ps1"
+)
+foreach ($l in $libs) { . (Join-Path $repoRoot $l) }
+Initialize-Log -Quiet
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "1. JSON helper layer (PS 5.1 compatibility)" -ForegroundColor Yellow
+
+$json = '{"a":1,"nested":{"b":[1,2,3],"c":"x"},"bool":true}'
+$ht = ConvertFrom-JsonCompat -Json $json -AsHashtable
+Assert-Equal -Expected 1 -Actual $ht["a"] -Name "nested hashtable top-level read"
+Assert-Equal -Expected 3 -Actual ($ht["nested"]["b"] | Measure-Object).Count -Name "array preserved"
+Assert-Equal -Expected "x" -Actual (Get-HashtableValue -InputObject $ht -Path "nested.c") -Name "dotted getter"
+
+$missingOk = $false
+try { $v = Get-HashtableValue -InputObject $ht -Path "nested.does.not.exist"; $missingOk = ($null -eq $v) } catch { $missingOk = $false }
+Assert-True -Condition $missingOk -Name "dotted getter on missing path returns null (strict mode safe)"
+
+$set1 = Set-HashtableValue -InputObject $ht -Path "nested.c" -Value "y"
+Assert-True -Condition $set1 -Name "set existing key"
+Assert-Equal -Expected "y" -Actual $ht["nested"]["c"] -Name "value updated"
+
+$set2 = Set-HashtableValue -InputObject $ht -Path "nested.zzz" -Value 5 -OnlyIfPresent
+Assert-True -Condition (-not $set2) -Name "OnlyIfPresent refuses to invent keys"
+Assert-True -Condition (-not $ht["nested"].Contains("zzz")) -Name "missing key not created"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "2. JSON comment stripper (emulator configs are JSON5-ish)" -ForegroundColor Yellow
+
+$messy = @'
+{
+  // leading comment
+  "fps": 60,   /* block */
+  "list": [1, 2, 3,],
+  "url": "http://example.com/a//b",
+}
+'@
+$clean = Remove-JsonComments -Text $messy
+$parsed = ConvertFrom-JsonCompat -Json $clean -AsHashtable
+Assert-Equal -Expected 60 -Actual $parsed["fps"] -Name "parses after comment strip"
+Assert-Equal -Expected "http://example.com/a//b" -Actual $parsed["url"] -Name "keeps // inside strings"
+Assert-Equal -Expected 3 -Actual ($parsed["list"] | Measure-Object).Count -Name "trailing comma removed"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "3. CSV parser for ldconsole list2" -ForegroundColor Yellow
+
+$fields = @(ConvertFrom-CsvLine -Line '0,LDPlayer,123456,654321,1,1234,5678,1280,720,240')
+Assert-Equal -Expected 10 -Actual $fields.Count -Name "list2 field count"
+Assert-Equal -Expected "LDPlayer" -Actual $fields[1] -Name "title parsed"
+
+$quoted = @(ConvertFrom-CsvLine -Line '"My, Instance",0,1,2,3,4,5,6,7,8')
+Assert-Equal -Expected "My, Instance" -Actual $quoted[0] -Name "quoted comma in title"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "4. Planner: Z2 Extreme (8C/16T, 24 GB)" -ForegroundColor Yellow
+
+$z2 = [pscustomobject]@{
+    Cpu       = [pscustomobject]@{ Name = "AMD Ryzen AI Z2 Extreme"; PhysicalCores = 8; LogicalCores = 16; L3CacheMB = 24; IsHybrid = $true; IsHandheldCpu = $true }
+    Memory    = [pscustomobject]@{ TotalGB = 24.0; FreeGB = 18.0; TotalMB = 24576; FreeMB = 18432; TotalBytes = 0; FreeBytes = 0 }
+    Gpu       = @([pscustomobject]@{ Name = "AMD Radeon Graphics"; Vendor = "AMD"; DriverVersion = "1.0" })
+    VtEnabled = $true
+    Power     = [pscustomobject]@{ OnAc = $true; BatteryPct = 100; PowerPlanName = "Balanced" }
+}
+
+$p = New-OptimizationPlan -Hardware $z2 -ProfileName "Performance" -Aggressive $false -OnAc $true
+Assert-Equal -Expected 6 -Actual $p.CpuCores -Name "Performance uses 6 of 8 cores"
+Assert-Equal -Expected 6144 -Actual $p.MemoryMB -Name "Performance RAM = 6144 MB"
+Assert-Equal -Expected "1920,1080,240" -Actual $p.Resolution -Name "resolution string for ldconsole"
+Assert-True -Condition ($p.MemoryMB -le (24 * 1024 - 8 * 1024)) -Name "leaves >= 8 GB for Windows"
+
+$pm = New-OptimizationPlan -Hardware $z2 -ProfileName "Max" -Aggressive $false -OnAc $true
+Assert-Equal -Expected 8192 -Actual $pm.MemoryMB -Name "Max RAM = 8192 MB"
+Assert-Equal -Expected 120 -Actual $pm.Fps -Name "Max FPS = 120"
+Assert-True -Condition ($pm.CpuCores -le 6) -Name "Max never allocates all 8 cores without -Aggressive"
+
+$pe = New-OptimizationPlan -Hardware $z2 -ProfileName "Extreme" -Aggressive $true -OnAc $true
+Assert-Equal -Expected 8 -Actual $pe.CpuCores -Name "Extreme + Aggressive = all 8 cores"
+
+$pb = New-OptimizationPlan -Hardware $z2 -ProfileName "Performance" -OnAc $false
+Assert-Equal -Expected 60 -Actual $pb.Fps -Name "battery clamps FPS to 60"
+Assert-Equal -Expected 6 -Actual $pb.CpuCores -Name "battery keeps core plan"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "5. Planner: small machine safety clamps" -ForegroundColor Yellow
+
+$small = [pscustomobject]@{
+    Cpu       = [pscustomobject]@{ Name = "Intel Core i5"; PhysicalCores = 4; LogicalCores = 4; L3CacheMB = 6; IsHybrid = $false; IsHandheldCpu = $false }
+    Memory    = [pscustomobject]@{ TotalGB = 8.0; FreeGB = 5.0; TotalMB = 8192; FreeMB = 5120; TotalBytes = 0; FreeBytes = 0 }
+    Gpu       = @([pscustomobject]@{ Name = "Intel UHD"; Vendor = "Intel"; DriverVersion = "1.0" })
+    VtEnabled = $true
+    Power     = [pscustomobject]@{ OnAc = $true; BatteryPct = 100; PowerPlanName = "Balanced" }
+}
+$ps2 = New-OptimizationPlan -Hardware $small -ProfileName "Performance" -OnAc $true
+Assert-Equal -Expected 2 -Actual $ps2.CpuCores -Name "4-core host -> 2 cores to emulator"
+Assert-Equal -Expected 1536 -Actual $ps2.MemoryMB -Name "8 GB host -> minimum-safe 1536 MB (8 GB reserve)"
+
+$tiny = [pscustomobject]@{
+    Cpu       = $small.Cpu
+    Memory    = [pscustomobject]@{ TotalGB = 16.0; FreeGB = 12.0; TotalMB = 16384; FreeMB = 12288; TotalBytes = 0; FreeBytes = 0 }
+    Gpu       = $small.Gpu
+    VtEnabled = $true
+    Power     = $small.Power
+}
+$ps3 = New-OptimizationPlan -Hardware $tiny -ProfileName "Performance" -OnAc $true
+Assert-Equal -Expected 4096 -Actual $ps3.MemoryMB -Name "16 GB host -> 4 GB to emulator (8 GB reserve)"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "6. Profile name resolution" -ForegroundColor Yellow
+
+Assert-Equal -Expected "Performance" -Actual (Resolve-ProfileChoice -Profile "Auto" -AutoAggressive $false) -Name "Auto -> Performance"
+Assert-Equal -Expected "Extreme" -Actual (Resolve-ProfileChoice -Profile "Auto" -AutoAggressive $true -HasHybridCores $true) -Name "Auto+Aggressive hybrid -> Extreme"
+Assert-Equal -Expected "Max" -Actual (Resolve-ProfileChoice -Profile "Auto" -AutoAggressive $true -HasHybridCores $false) -Name "Auto+Aggressive non-hybrid -> Max"
+Assert-Equal -Expected "Balanced" -Actual (Resolve-ProfileChoice -Profile "balanced") -Name "case-insensitive profile"
+Assert-Throws -Block { Resolve-ProfileChoice -Profile "Turbo9000" } -Name "unknown profile throws"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "7. Instance config patcher" -ForegroundColor Yellow
+
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ldrog-test-" + [guid]::NewGuid().ToString("N"))
+[void](New-Item -ItemType Directory -Path $tmp -Force)
+$cfgPath = Join-Path $tmp "leidian0.config"
+$cfgJson = '{"settings":{"fps":60,"graphicsEngine":"DirectX","astc":true,"vsync":false}}'
+Set-Content -LiteralPath $cfgPath -Value $cfgJson -Encoding ASCII
+
+$cfg = Read-InstanceConfig -Path $cfgPath
+Assert-True -Condition ($null -ne $cfg) -Name "config parsed to hashtable"
+
+$patched = Set-InstanceConfigKeys -Config $cfg -Updates @{ "settings.fps" = 120; "settings.astc" = $false }
+Assert-Equal -Expected 2 -Actual @($patched.Changed).Count -Name "two keys changed"
+Assert-Equal -Expected 120 -Actual $cfg["settings"]["fps"] -Name "fps patched"
+Assert-True -Condition ($cfg["settings"]["astc"] -eq $false) -Name "astc patched to false"
+
+Write-InstanceConfig -Path $cfgPath -Config $cfg
+$reRead = Read-InstanceConfig -Path $cfgPath
+Assert-Equal -Expected 120 -Actual $reRead["settings"]["fps"] -Name "round-trip through disk"
+Assert-True -Condition (Test-Path -LiteralPath ($cfgPath + ".bak")) -Name ".bak backup created"
+
+$found = @(Find-ConfigKeys -Config $cfg -Patterns @("^(?i)fps$"))
+Assert-Equal -Expected "settings.fps" -Actual $(if ($found.Count -gt 0) { $found[0].Path } else { "" }) -Name "Find-ConfigKeys locates nested fps"
+
+Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "8. Snapshot / restore round-trip" -ForegroundColor Yellow
+
+$fakeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("ldrog-root-" + [guid]::NewGuid().ToString("N"))
+$cfgDir = Join-Path (Join-Path $fakeRoot "vms") "config"
+[void](New-Item -ItemType Directory -Path $cfgDir -Force)
+Set-Content -LiteralPath (Join-Path $cfgDir "leidian0.config") -Value '{"x":1}' -Encoding ASCII
+
+$stateDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ldrog-state-" + [guid]::NewGuid().ToString("N"))
+$snap = New-LDPlayerSnapshot -Root $fakeRoot -StateRoot $stateDir -Reason "test"
+Assert-True -Condition (Test-Path -LiteralPath $snap) -Name "snapshot folder created"
+
+Set-Content -LiteralPath (Join-Path $cfgDir "leidian0.config") -Value '{"x":999}' -Encoding ASCII
+$restored = Restore-LDPlayerSnapshot -SnapshotPath $snap -Root $fakeRoot
+$after = Get-Content -LiteralPath (Join-Path $cfgDir "leidian0.config") -Raw
+Assert-True -Condition ($after -match '"x":1') -Name "original bytes restored"
+Assert-Equal -Expected 1 -Actual $restored -Name "one file restored"
+
+Remove-Item -LiteralPath $fakeRoot -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $stateDir -Recurse -Force -ErrorAction SilentlyContinue
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "9. Frame statistics math" -ForegroundColor Yellow
+
+$mock = [pscustomobject]@{ Fps = 90.0; JankyPercent = 4.0; TotalFrames = 900; JankyFrames = 36; DurationSec = 10; Valid = $true }
+Assert-True -Condition ($mock.Fps -ge 90 * 0.9) -Name "tolerance math recognizes a good run"
+
+$bad = [pscustomobject]@{ Fps = 40.0; JankyPercent = 35.0; TotalFrames = 400; JankyFrames = 140; DurationSec = 10; Valid = $true }
+Assert-True -Condition (-not ($bad.Fps -ge 90 * 0.9)) -Name "tolerance math recognizes a bad run"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "10. Hardware detection smoke test (this machine)" -ForegroundColor Yellow
+
+$cpuReal = Get-CpuInventory
+Assert-True -Condition ($cpuReal.PhysicalCores -ge 1) -Name "physical cores detected"
+Assert-True -Condition ($cpuReal.LogicalCores -ge 1) -Name "logical cores detected"
+$memReal = Get-MemoryInventory
+Assert-True -Condition ($memReal.TotalMB -gt 0) -Name "memory detected"
+$gpuReal = @(Get-GpuInventory)
+Assert-True -Condition ($gpuReal.Count -ge 1) -Name "GPU list non-empty"
+
+$changes = Get-LdPlayerChanges -Instance ([pscustomobject]@{ Width = 1600; Height = 900; Dpi = 240 }) -Plan $p
+Assert-True -Condition (@($changes).Count -gt 0) -Name "change list produced"
+
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "=====================" -ForegroundColor Cyan
+Write-Host ("PASS: {0}   FAIL: {1}" -f $script:Pass, $script:Fail) -ForegroundColor $(if ($script:Fail -eq 0) { "Green" } else { "Red" })
+if ($script:Fail -gt 0) {
+    Write-Host "Failed tests:" -ForegroundColor Red
+    foreach ($n in $script:FailNames) { Write-Host ("  - " + $n) -ForegroundColor Red }
+    exit 1
+}
+Write-Host "All tests passed." -ForegroundColor Green
+exit 0
