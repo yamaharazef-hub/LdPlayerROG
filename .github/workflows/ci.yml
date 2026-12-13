@@ -47,6 +47,7 @@ jobs:
         shell: ${{ matrix.exe }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PS_LABEL: ${{ matrix.label }}
         run: |
           $ErrorActionPreference = "Continue"
           $outFile = Join-Path $env:RUNNER_TEMP "test-output.txt"
@@ -63,11 +64,11 @@ jobs:
             $conclusion = "success"
             if ($rc -ne 0) { $conclusion = "failure" }
             $body = @{
-              name = "unit tests (PS ${{ matrix.label }})"
+              name = "unit tests (PS $env:PS_LABEL)"
               head_sha = "${{ github.sha }}"
               status = "completed"
               conclusion = $conclusion
-              output = @{ title = "unit tests (PS ${{ matrix.label }})"; summary = $summary }
+              output = @{ title = ("unit tests (PS " + $env:PS_LABEL + ")"); summary = $summary }
             } | ConvertTo-Json -Depth 6
             Invoke-RestMethod -Method Post `
               -Uri "https://api.github.com/repos/${{ github.repository }}/check-runs" `
