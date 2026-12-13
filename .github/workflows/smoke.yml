@@ -133,8 +133,9 @@ jobs:
         shell: powershell
         run: |
           $log = Join-Path $env:RUNNER_TEMP "step-dryrun.log"
-          $ErrorActionPreference = "Continue"
-          & .\LDPlayerROG.ps1 -Action apply -Target 1 -DryRun -Yes -Quiet -LDPlayerPath ".\.fake-ldplayer" *> $log
+          # stream every pipeline independently: PS 5.1 Write-Host is the
+          # information stream, which *> does not redirect.
+          & .\LDPlayerROG.ps1 -Action apply -Target 1 -DryRun -Yes -Quiet -LDPlayerPath ".\.fake-ldplayer" 6>&1 2>&1 3>&1 4>&1 | ForEach-Object { "$_" } | Out-File -FilePath $log
           "rc=$LASTEXITCODE" | Out-File -FilePath $log -Append
           Get-Content $log | Write-Host
           if ((Get-Content $log -Raw) -notmatch "rc=0") { throw "dry run apply failed" }
