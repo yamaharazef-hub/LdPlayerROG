@@ -16,7 +16,6 @@
     is blocked, everything degrades gracefully to CIM/WMI queries.
 #>
 
-Set-StrictMode -Version 2.0
 
 function Test-IsWindowsHost {
     [CmdletBinding()]

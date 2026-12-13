@@ -308,7 +308,7 @@ if ($Action -eq "guests" -or $Action -eq "resetguest") {
     }
     else {
         $applied = Set-GuestTuning -AdbExe $adbExe -Target $adbTarget -Mode $(if ($plan.Profile -eq "Balanced") { "Balanced" } else { "Performance" }) -DryRun:$DryRun
-        Write-Log -Level "OK" -Message ("Applied {0} Android tuning command(s)." -f $applied.Count)
+        Write-Log -Level "OK" -Message ("Applied {0} Android tuning command(s)." -f $applied.Length)
     }
     $guest = Get-GuestHardwareProfile -AdbExe $adbExe -Target $adbTarget -DryRun:$DryRun
     Write-SummaryBox -Data ([ordered]@{ "Android version" = $guest.AndroidVer; "Guest CPU cores" = $guest.CpuCores; "Guest RAM (MB)" = $guest.MemTotalMB })
@@ -353,7 +353,7 @@ if (-not $NoAdb -and -not [string]::IsNullOrWhiteSpace($adbExe)) {
         if (-not [string]::IsNullOrWhiteSpace($adbTarget)) {
             $mode = $(if ($plan.Profile -eq "Balanced") { "Balanced" } else { "Performance" })
             $guestCommands = Set-GuestTuning -AdbExe $adbExe -Target $adbTarget -Mode $mode -DryRun:$DryRun
-            Write-Log -Level "OK" -Message ("{0} Android setting(s) applied (animations off, background apps bounded)." -f $guestCommands.Count)
+            Write-Log -Level "OK" -Message ("{0} Android setting(s) applied (animations off, background apps bounded)." -f $guestCommands.Length)
             $guest = Get-GuestHardwareProfile -AdbExe $adbExe -Target $adbTarget -DryRun:$DryRun
             if ($guest.MemTotalMB -gt 0) {
                 Write-Log -Level "INFO" -Message ("Android sees {0} cores / {1} MB RAM ({2})" -f $guest.CpuCores, $guest.MemTotalMB, $guest.AndroidVer)
