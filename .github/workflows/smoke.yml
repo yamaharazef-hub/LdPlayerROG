@@ -198,8 +198,8 @@ jobs:
           $sum += '```'
           $sum += (Get-ChildItem -Recurse $stateRoot -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
           $sum += '```'
-          foreach ($l in @(Get-ChildItem -Recurse $stateRoot -Filter *.log -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-            $sum += "### tool log"
+          foreach ($l in @(Get-ChildItem -Recurse $stateRoot -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 4)) {
+            $sum += "### tool log $($l.Name)"
             $sum += '```'
             $sum += (Get-Content $l.FullName -Raw)
             $sum += '```'

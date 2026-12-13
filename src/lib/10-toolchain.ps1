@@ -420,8 +420,9 @@ function Get-LDPlayerInstances {
 
     $instances = New-Object System.Collections.ArrayList
 
-    $res = Invoke-Exe -FilePath $ConsoleExe -ArgumentList @("list2") -TimeoutSeconds 30 -DryRun:$DryRun
-    if ($DryRun) { return $instances.ToArray() }
+    # list2 is read-only, so it runs even in -DryRun (the plan needs the
+    # instances to exist before anything else can be previewed).
+    $res = Invoke-Exe -FilePath $ConsoleExe -ArgumentList @("list2") -TimeoutSeconds 30
 
     $lines = Split-ConsoleOutputLines -Text $res.StdOut
     foreach ($line in $lines) {
