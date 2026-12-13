@@ -9,8 +9,6 @@ jobs:
   smoke:
     name: End-to-end dry run against a fake LDPlayer
     runs-on: windows-latest
-    env:
-      LDROG_LOG: ${{ runner.temp }}\ldrog-smoke.log
     steps:
       - uses: actions/checkout@v4
 
