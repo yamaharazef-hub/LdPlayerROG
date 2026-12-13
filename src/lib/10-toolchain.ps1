@@ -119,6 +119,11 @@ function Get-LDPlayerInstallCandidates {
 
     $candidates = New-Object System.Collections.ArrayList
 
+    # Escape hatch for portable installs and automated smoke tests.
+    if (-not [string]::IsNullOrWhiteSpace($env:LDPLAYERROG_PATH)) {
+        [void]$candidates.Add($env:LDPLAYERROG_PATH)
+    }
+
     $regRoots = @(
         "HKCU:\Software\XuanZhi\LDPlayer",
         "HKCU:\Software\XuanZhi\LDPlayer9",

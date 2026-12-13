@@ -1,0 +1,140 @@
+name: Smoke (fake LDPlayer)
+
+on:
+  push:
+    branches: [ "arena/**", main ]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    name: End-to-end dry run against a fake LDPlayer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build a fake LDPlayer installation
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = Join-Path $env:RUNNER_TEMP "LDPlayerFake"
+          $vmsConfig = Join-Path $root "vms\config"
+          New-Item -ItemType Directory -Path $vmsConfig -Force | Out-Null
+
+          # Fake ldconsole.exe: answers like the real one.
+          $src = @'
+          using System;
+          public class FakeConsole {
+            public static int Main(string[] args) {
+              if (args.Length == 0) { Console.WriteLine("usage"); return 1; }
+              switch (args[0]) {
+                case "list2":
+                  Console.WriteLine("0,LDPlayer,111,222,0,0,0,1920,1080,240");
+                  Console.WriteLine("1,Work,333,444,1,1234,5678,1280,720,240");
+                  return 0;
+                case "list":
+                  Console.WriteLine("LDPlayer");
+                  Console.WriteLine("Work");
+                  return 0;
+                case "modify":
+                  Console.WriteLine("modify " + string.Join(" ", args));
+                  return 0;
+                case "quit":
+                case "launch":
+                  return 0;
+                default:
+                  Console.WriteLine("ok");
+                  return 0;
+              }
+            }
+          }
+          '@
+          $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+          $cs = Join-Path $env:RUNNER_TEMP "FakeConsole.cs"
+          Set-Content -LiteralPath $cs -Value $src -Encoding ASCII
+          & $csc /nologo /out:"$root\ldconsole.exe" $cs
+          if ($LASTEXITCODE -ne 0) { throw "fake console compile failed" }
+
+          # Fake instance settings (JSON5-ish on purpose).
+          $cfg = @'
+          {
+            // LDPlayer style
+            "settings": {
+              "fps": 60,
+              "graphicsEngine": "DirectX",
+              "astc": true,
+              "vsync": true
+            }
+          }
+          '@
+          Set-Content -LiteralPath (Join-Path $vmsConfig "leidian0.config") -Value $cfg -Encoding ASCII
+          Set-Content -LiteralPath (Join-Path $vmsConfig "leidian1.config") -Value $cfg -Encoding ASCII
+
+          "LDPLAYERROG_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Fake LDPlayer at $root"
+          Get-ChildItem -Recurse $root | Select-Object FullName
+
+      - name: detect
+        shell: powershell
+        run: |
+          & .\LDPlayerROG.ps1 -Action detect -Quiet
+          if ($LASTEXITCODE -ne 0) { throw "detect failed: $LASTEXITCODE" }
+
+      - name: list
+        shell: powershell
+        run: |
+          & .\LDPlayerROG.ps1 -Action list -Quiet
+          if ($LASTEXITCODE -ne 0) { throw "list failed: $LASTEXITCODE" }
+
+      - name: preview (no writes)
+        shell: powershell
+        run: |
+          & .\LDPlayerROG.ps1 -Action preview -Target 1 -Quiet
+          if ($LASTEXITCODE -ne 0) { throw "preview failed: $LASTEXITCODE" }
+
+      - name: apply with DryRun (fake console + fake config)
+        shell: powershell
+        run: |
+          & .\LDPlayerROG.ps1 -Action apply -Target 1 -DryRun -Yes -Quiet
+          if ($LASTEXITCODE -ne 0) { throw "dry run apply failed: $LASTEXITCODE" }
+
+      - name: apply for real against the fake install
+        shell: powershell
+        run: |
+          & .\LDPlayerROG.ps1 -Action apply -Target 0 -Yes -Quiet
+          if ($LASTEXITCODE -ne 0) { throw "apply failed: $LASTEXITCODE" }
+
+          $cfgPath = Join-Path $env:LDPLAYERROG_PATH "vms\config\leidian0.config"
+          $after = Get-Content -LiteralPath $cfgPath -Raw
+          Write-Host "---- patched config ----"
+          Write-Host $after
+          if ($after -notmatch '"fps":\s*90') { throw "fps was not patched in the fake config" }
+          if ($after -notmatch '"astc":\s*true') { Write-Host "astc unchanged (acceptable)" }
+          if (-not (Test-Path ($cfgPath + ".bak"))) { throw "no .bak created" }
+
+          $snaps = @(Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "LDPlayerROG\snapshots") -Directory -ErrorAction SilentlyContinue)
+          if ($snaps.Count -lt 1) { throw "no snapshot created" }
+          Write-Host "Snapshot: $($snaps[0].FullName)"
+
+      - name: restore
+        shell: powershell
+        run: |
+          & .\LDPlayerROG.ps1 -Action restore -Yes -Quiet
+          if ($LASTEXITCODE -ne 0) { throw "restore failed: $LASTEXITCODE" }
+          $cfgPath = Join-Path $env:LDPLAYERROG_PATH "vms\config\leidian0.config"
+          $after = Get-Content -LiteralPath $cfgPath -Raw
+          if ($after -notmatch '"fps":\s*60') { throw "restore did not bring fps back to 60" }
+          Write-Host "Restore verified"
+
+      - name: gamer mode smoke
+        shell: powershell
+        run: |
+          & .\LDPlayerROG.ps1 -Action gamer -DryRun -Quiet
+          Write-Host "gamer action exit: $LASTEXITCODE (1 = LDPlayer not running, expected)"
+
+      - name: show logs on failure
+        if: failure()
+        shell: powershell
+        run: |
+          Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "LDPlayerROG\logs") -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "==== $($_.Name) ===="; Get-Content $_.FullName }
