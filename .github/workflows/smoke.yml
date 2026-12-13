@@ -114,11 +114,30 @@ jobs:
           & .\LDPlayerROG.ps1 -Action preview -Target 1 -Quiet -LDPlayerPath ".\.fake-ldplayer"
           if ($LASTEXITCODE -ne 0) { throw "preview failed: $LASTEXITCODE" }
 
+      - name: memory + cpu probe
+        shell: powershell
+        run: |
+          . .\src\lib\05-logging.ps1
+          . .\src\lib\00-core.ps1
+          Initialize-Log -Quiet
+          $probe = [ordered]@{
+            HelpersLoaded = (Initialize-CsHelpers)
+            Mem = (Get-MemoryInventory)
+            Cpu = (Get-CpuInventory)
+          }
+          $json = ConvertTo-JsonCompat -InputObject $probe
+          $json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "step-probe.log") -Encoding utf8
+          Write-Host $json
+
       - name: apply (dry run)
         shell: powershell
         run: |
-          & .\LDPlayerROG.ps1 -Action apply -Target 1 -DryRun -Yes -Quiet -LDPlayerPath ".\.fake-ldplayer"
-          if ($LASTEXITCODE -ne 0) { throw "dry run apply failed: $LASTEXITCODE" }
+          $log = Join-Path $env:RUNNER_TEMP "step-dryrun.log"
+          $ErrorActionPreference = "Continue"
+          & .\LDPlayerROG.ps1 -Action apply -Target 1 -DryRun -Yes -Quiet -LDPlayerPath ".\.fake-ldplayer" *> $log
+          "rc=$LASTEXITCODE" | Out-File -FilePath $log -Append
+          Get-Content $log | Write-Host
+          if ((Get-Content $log -Raw) -notmatch "rc=0") { throw "dry run apply failed" }
 
       - name: apply for real against the fake install
         shell: powershell
@@ -166,6 +185,10 @@ jobs:
           $sum += "### dry run"
           $dryLog = Join-Path $env:RUNNER_TEMP "step-dryrun.log"
           if (Test-Path $dryLog) { $sum += '```'; $sum += (Get-Content $dryLog -Raw); $sum += '```' } else { $sum += "(no log)" }
+          $sum += ""
+          $sum += "### probe"
+          $probeLog = Join-Path $env:RUNNER_TEMP "step-probe.log"
+          if (Test-Path $probeLog) { $sum += '```'; $sum += (Get-Content $probeLog -Raw); $sum += '```' } else { $sum += "(no log)" }
           $cfg = Join-Path $env:GITHUB_WORKSPACE ".fake-ldplayer\vms\config\leidian0.config"
           $sum += "### config now"
           if (Test-Path $cfg) { $sum += '```'; $sum += (Get-Content $cfg -Raw); $sum += '```' }
