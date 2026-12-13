@@ -41,7 +41,8 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
           $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
           Remove-Item $marker -ErrorAction SilentlyContinue
-          & .\tests\Run-Tests.ps1 *>&1 | ForEach-Object { Write-Host $_ } | Out-File -FilePath $out -Encoding utf8
+          # A child process is the only reliable way to capture Write-Host on both engines.
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1 > $out 2>&1
           $text = Get-Content -LiteralPath $out -Raw
           $m = [regex]::Match($text, "PASS:\s*(\d+)\s+FAIL:\s*(\d+)")
           $result = "unknown"
@@ -110,7 +111,8 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP "test-output.txt"
           $marker = Join-Path $env:RUNNER_TEMP "test-result.txt"
           Remove-Item $marker -ErrorAction SilentlyContinue
-          & .\tests\Run-Tests.ps1 *>&1 | ForEach-Object { Write-Host $_ } | Out-File -FilePath $out -Encoding utf8
+          # A child process is the only reliable way to capture Write-Host on both engines.
+          pwsh -NoProfile -File .\tests\Run-Tests.ps1 > $out 2>&1
           $text = Get-Content -LiteralPath $out -Raw
           $m = [regex]::Match($text, "PASS:\s*(\d+)\s+FAIL:\s*(\d+)")
           $result = "unknown"
