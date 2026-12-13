@@ -39,8 +39,11 @@ LDPlayerROG fixes that properly:
 
 1. Install **LDPlayer 9** (or 14) normally and create/keep an instance in LDMultiPlayer.
 2. Copy this folder anywhere on the Ally (e.g. `C:\Tools\LDPlayerROG`).
-3. Close the emulator you want to tune.
-4. Double-click **`Optimize-LDPlayer.cmd`**.
+3. Optional but recommended: double-click **`Verify-Setup.cmd`** — a read-only
+   preflight that checks VT/SVM, Hyper-V, RAM, GPU driver, cores, disk space and
+   tells you exactly what limits performance, if anything.
+4. Close the emulator you want to tune.
+5. Double-click **`Optimize-LDPlayer.cmd`**.
 
 That's it. It will:
 
@@ -129,6 +132,7 @@ powershell -ExecutionPolicy Bypass -File LDPlayerROG.ps1 [options]
 | `-CleanShaderCache` | Clear the DirectX shader cache (rebuilds itself) |
 | `-DryRun` | Print every command, execute none |
 | `-Yes` | Skip the confirmation prompt |
+| `-NoPause` | Reserved for launchers; the `.cmd` file never blocks |
 
 ### Common recipes
 
@@ -207,6 +211,7 @@ exactly which state you are in.
 | Games feel worse after a run | `Restore-LDPlayer.cmd` — then try `-Profile Balanced` |
 | Frame drops only in one game | Open the game and run `-Action tune`; most drops are game settings, not emulator settings |
 | Still slow on battery | Expected: the Ally limits APU power on battery; the tool already drops to 60 FPS |
+| Launching from Steam / Armoury Crate | Set `LDROG_NOPAUSE=1` so the console closes itself |
 
 Logs: `%LOCALAPPDATA%\LDPlayerROG\logs\`
 
@@ -218,6 +223,7 @@ Logs: `%LOCALAPPDATA%\LDPlayerROG\logs\`
 LDPlayerROG.ps1            main CLI (detect → plan → apply → verify)
 Optimize-LDPlayer.cmd      one-click: optimize
 Restore-LDPlayer.cmd       one-click: revert
+Verify-Setup.cmd           one-click: read-only preflight report
 LDPlayerROG-GUI.cmd        one-click: dashboard
 gui\LDPlayerROG-GUI.ps1    Windows Forms dashboard
 src\lib\
@@ -231,8 +237,12 @@ src\lib\
   35-host.ps1              Windows tweaks (GPU preference, power, cache)
   40-selftuner.ps1         frame-pacing measurement + convergence
   45-gamermode.ps1         process priority management
+tools\Verify-Install.ps1  read-only environment preflight
 tests\Run-Tests.ps1        unit tests, runs without LDPlayer installed
-.github\workflows\ci.yml   parses + tests on real Windows PS 5.1 and PS 7
+.github\workflows\
+  ci.yml                   parses + unit tests on real Windows PS 5.1 and PS 7
+  smoke.yml                end-to-end run against a fake ldconsole.exe:
+                           detect → plan → apply → verify config → restore
 ```
 
 ## Tests
@@ -244,6 +254,35 @@ powershell -ExecutionPolicy Bypass -File tests\Run-Tests.ps1
 They mock the OS layer (fake 24 GB Z2 Extreme, fake `list2` output, fake config
 file) and verify the planner clamps, the JSON/CSV parsers, and the
 snapshot → modify → restore round-trip.
+
+### What has actually been executed
+
+Because this machine is not your Ally, correctness was proven on **real
+Windows GitHub runners**, not just by reading the code:
+
+| Verified on Windows | Result |
+|---|---|
+| Every `.ps1` parsed by PowerShell 5.1 | pass |
+| Every `.ps1` parsed by PowerShell 7 | pass |
+| 40+ unit tests (planner clamps, parsers, patcher, snapshots, quoting) | pass |
+| `detect` / `list` / `preview` against a fake `ldconsole.exe` | pass |
+| `apply -DryRun` | pass |
+| Real `apply` on a fake config: `"fps": 60` → `90`, ASTC/VSync/renderer patched, `.bak` written, snapshot created | pass |
+| `restore`: config back to `"fps": 60` | pass |
+
+What could **not** be tested without real hardware: actual LDPlayer process
+behaviour, ADB timing inside a real Android instance, and GPU/panel specifics of
+the Ally. Those paths degrade with warnings rather than failing, and every
+setting change is snapshotted first.
+
+### Bugs the Windows runs already caught (and fixed)
+
+* PowerShell 5.1 has no `ProcessStartInfo.ArgumentList` — arguments are now
+  quoted correctly for `CreateProcess`.
+* `$PID` is read-only and could not be used as a variable name.
+* Instance discovery returned nothing in `-DryRun` mode, aborting previews.
+* Global `Set-StrictMode` broke switch/array idioms across functions.
+* UTF-8 BOM on environment-supplied paths broke LDPlayer discovery.
 
 ## License
 
