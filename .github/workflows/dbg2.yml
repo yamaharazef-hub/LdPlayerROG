@@ -24,8 +24,18 @@ jobs:
       - name: run dbg
         shell: powershell
         run: |
-          $out = & .\dbg.ps1 2>&1 | ForEach-Object { "$_" } | Out-String
-          try { $out2 = & .\LDPlayerROG.ps1 -Action detect -Quiet 2>&1 | ForEach-Object { "$_" } | Out-String } catch { $out2 = "THREW: " + $_.Exception.ToString() }
+          $logPath = Join-Path $env:RUNNER_TEMP "dbg-detect.log"
+          $marker = Join-Path $env:GITHUB_WORKSPACE "ldplayer-path.txt"
+          Write-Host ("marker exists: " + (Test-Path $marker))
+          if (Test-Path $marker) { Write-Host ("marker content: [" + (Get-Content $marker -Raw) + "]") }
+          try {
+            & .\LDPlayerROG.ps1 -Action detect -Quiet *> $logPath
+            $out2 = Get-Content $logPath -Raw
+          } catch {
+            $out2 = "THREW: " + $_.Exception.ToString()
+            if (Test-Path $logPath) { $out2 += "`nLOG:`n" + (Get-Content $logPath -Raw) }
+          }
+          $out = "dbg2"
           $text = "### dbg`n" + $out + "`n### detect`n" + $out2 + "`nexit=$LASTEXITCODE"
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
           $body = @{ status="completed"; conclusion="neutral"; completed_at=(Get-Date).ToString("o"); output = @{ title="dbg"; summary=$text.Substring(0,[Math]::Min(60000,$text.Length)) } } | ConvertTo-Json -Depth 5

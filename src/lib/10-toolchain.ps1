@@ -124,6 +124,16 @@ function Get-LDPlayerInstallCandidates {
         [void]$candidates.Add($env:LDPLAYERROG_PATH)
     }
 
+    # Portable marker file: <repo>/ldplayer-path.txt
+    try {
+        $marker = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "ldplayer-path.txt"
+        if (Test-Path -LiteralPath $marker -PathType Leaf) {
+            $markerValue = (Get-Content -LiteralPath $marker -TotalCount 1 -ErrorAction SilentlyContinue)
+            if (-not [string]::IsNullOrWhiteSpace($markerValue)) { [void]$candidates.Add($markerValue) }
+        }
+    }
+    catch { }
+
     $regRoots = @(
         "HKCU:\Software\XuanZhi\LDPlayer",
         "HKCU:\Software\XuanZhi\LDPlayer9",
@@ -218,7 +228,9 @@ function Get-LDPlayerInstallCandidates {
     $result = New-Object System.Collections.ArrayList
     foreach ($c in $candidates) {
         if ([string]::IsNullOrWhiteSpace($c)) { continue }
-        $normalized = $c.Trim().TrimEnd('\', '/')
+        # Strip a UTF-8 BOM / stray control chars that can sneak in through
+        # environment variables written by scripts.
+        $normalized = $c.Trim().TrimStart([char]0xFEFF).TrimEnd('\', '/')
         $key = $normalized.ToLowerInvariant()
         if ($seen.ContainsKey($key)) { continue }
         $seen[$key] = $true
@@ -260,7 +272,7 @@ function Resolve-LDPlayerInstall {
     $tried = New-Object System.Collections.ArrayList
 
     if (-not [string]::IsNullOrWhiteSpace($Override)) {
-        $o = $Override.Trim().TrimEnd('\', '/')
+        $o = $Override.Trim().TrimStart([char]0xFEFF).TrimEnd('\', '/')
         $console = $null
         if (Test-Path -LiteralPath (Join-Path $o "ldconsole.exe") -PathType Leaf) {
             $console = Join-Path $o "ldconsole.exe"

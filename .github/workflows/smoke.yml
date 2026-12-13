@@ -94,17 +94,20 @@ jobs:
           Set-Content -LiteralPath (Join-Path $vmsConfig "leidian0.config") -Value $cfg -Encoding ASCII
           Set-Content -LiteralPath (Join-Path $vmsConfig "leidian1.config") -Value $cfg -Encoding ASCII
 
-          "LDPLAYERROG_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # Marker file picked up by the tool (portable install support).
+          Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "ldplayer-path.txt") -Value $root -Encoding ASCII
+          $env:LDPLAYERROG_PATH = $root
+          "LDPLAYERROG_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
           Write-Host "Fake LDPlayer at $root"
           Get-ChildItem -Recurse $root | Select-Object FullName
 
       - name: detect
         shell: powershell
         run: |
-          $out = & .\LDPlayerROG.ps1 -Action detect -Quiet 2>&1 | ForEach-Object { "$_" }
+          $out = @()
+          & .\LDPlayerROG.ps1 -Action detect -Quiet *>&1 4>&1 6>&1 | ForEach-Object { $out += "$_" ; Write-Host "$_" }
           $rc = $LASTEXITCODE
-          $out | Write-Host
-          $out | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "ldrog-detect.log") -Encoding utf8
+          ($out -join "`r`n") | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "ldrog-detect.log") -Encoding utf8
           if ($rc -ne 0) { throw "detect failed: $rc" }
 
       - name: list
